@@ -439,6 +439,7 @@ static VOID mark_addr_failed(const uint8_t addr[6]) {
 
 /* Forward declarations */
 extern int bt360_hci_watchdog_tick(uint32_t now_ms);
+extern void bt360_hci_set_legacy_usb(int enabled);
 extern uint8_t bt360_get_le_whitelist_capacity(void);
 static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size);
 static void sm_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size);
@@ -708,7 +709,7 @@ static VOID stop_ble_bg_scan(VOID) {
 
 static BOOL has_unconnected_paired_ble_pad(VOID) {
     ULONG i;
-    if (!g_pairedLoaded) return FALSE;
+    if (!g_pairedLoaded || !hci_le_supported()) return FALSE; /* Classic-only dongle (PC850): no BLE */
     for (i = 0; i < BT_PAIRED_MAX; i++) {
         const BT_PAIRED_ENTRY* pe = &g_pairedFile.entries[i];
         if (pe->inUse &&
@@ -773,7 +774,7 @@ static VOID host_start_scan_internal(DWORD durationSec, BOOL autoConnect) {
 
     /* Clear any stuck BLE connect & failure cooldowns so disconnected/retried controllers always appear! */
     stop_ble_bg_scan();
-    gap_connect_cancel();
+    if (hci_le_supported()) gap_connect_cancel();
     g_bleConnecting = FALSE;
     {
         ULONG k;
@@ -799,11 +800,12 @@ static VOID host_start_scan_internal(DWORD durationSec, BOOL autoConnect) {
 
     /* Pause local discoverable scan so CSR8510 runs fast 5.1s Classic GIAC -> 5s BLE alternating phases! */
     gap_discoverable_control(0);
-    gap_stop_scan();
+    if (hci_le_supported()) gap_stop_scan();
     gap_inquiry_set_lap(0x9E8B33u);
     gap_inquiry_start(4u); /* ~5.12 s Classic GIAC -> then 5 s BLE so BOTH audio & Xbox BLE appear fast! */
 
-    BtLog_Printf("BT360: Escaneo rapido Classic(5s) + BLE(5s) iniciado (%lu s, autoConnect=%d).",
+    BtLog_Printf("BT360: Escaneo %s iniciado (%lu s, autoConnect=%d).",
+                 hci_le_supported() ? "Classic(5s) + BLE(5s)" : "solo Classic (adaptador sin BLE)",
                  (unsigned long)durationSec, (int)autoConnect);
     BtLang_Notify(BL_SCANNING);
 }
@@ -812,7 +814,8 @@ static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType
     BT_ACTIVE_PAD* pad;
     uint8_t        st;
 
-    if (!g_btstackWorking || find_pad_by_addr(addr) != NULL) {
+    if (!g_btstackWorking || find_pad_by_addr(addr) != NULL ||
+        (addrType != BT360_ADDR_CLASSIC && !hci_le_supported())) {
         return;
     }
 
@@ -897,6 +900,22 @@ static VOID send_classic_pad_init(BT_ACTIVE_PAD* pad) {
         BtLog_Printf("BT360: DualShock 3 -> enviando Feature Report 0xF4 (42 03 00 00)...");
         hid_host_send_set_report(pad->hidCid, HID_REPORT_TYPE_FEATURE, 0xF4u, ds3Enable, 4u);
     }
+}
+
+/* SDP descriptor, or a built-in one for pads whose SDP record comes back empty (GameSir, PR #1) */
+static const uint8_t* classic_descriptor(const BT_ACTIVE_PAD* pad, uint16_t cid, uint16_t* len) {
+    const uint8_t* desc = hid_descriptor_storage_get_descriptor_data(cid);
+    *len = hid_descriptor_storage_get_descriptor_len(cid);
+    if (desc != NULL && *len != 0u) return desc;
+    return BtHid_KnownDescriptor(pad->name, len);
+}
+
+/* GameSir T4 Pro only remembers the host after an authenticated link (PR #1); other pads stay at LEVEL_0 */
+static VOID request_t4_bond(const BT_ACTIVE_PAD* pad, hci_con_handle_t handle) {
+    if (pad == NULL || pad->isBle || handle == HCI_CON_HANDLE_INVALID ||
+        !str_contains_ci_local(pad->name, "gamesir-t4pro") || gap_security_level(handle) >= LEVEL_2) return;
+    BtLog_Printf("CLASSIC BOND: T4 Pro handle=0x%04X -> pidiendo seguridad LEVEL_2.", (unsigned)handle);
+    gap_request_security_level(handle, LEVEL_2);
 }
 
 /* --- BTstack Event Handlers (all run strictly at PASSIVE_LEVEL on worker thread!) --- */
@@ -1006,6 +1025,7 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                 }
                 paired_db_upsert(pad->bdAddr, BT360_ADDR_CLASSIC, BT360_DEV_CLASS_GAMEPAD,
                                  (uint8_t)pad->padType, pad->name);
+                request_t4_bond(pad, hid_subevent_connection_opened_get_con_handle(packet));
             }
             break;
         }
@@ -1017,8 +1037,9 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
             cid = hid_subevent_descriptor_available_get_hid_cid(packet);
             pad = find_pad_by_cid(cid, FALSE);
             if (pad != NULL) {
-                desc    = hid_descriptor_storage_get_descriptor_data(cid);
-                descLen = hid_descriptor_storage_get_descriptor_len(cid);
+                desc = classic_descriptor(pad, cid, &descLen);
+                if (hid_descriptor_storage_get_descriptor_len(cid) == 0u && descLen != 0u)
+                    BtLog_Printf("HID: SDP sin descriptor; usando el perfil incluido de '%s' (%u bytes)", pad->name, (unsigned)descLen);
 
                 /* Exact 148-byte DualShock 3 / SIXAXIS HID descriptor fingerprint */
                 if (pad->padType == BT_PAD_GENERIC_HID && desc != NULL && descLen == 148u &&
@@ -1122,8 +1143,8 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
             if (pad != NULL && pad->xinputSlot >= 0 && report != NULL && reportLen > 0) {
                 XINPUT_GAMEPAD gp;
                 BOOL           guide = FALSE;
-                const uint8_t* desc    = hid_descriptor_storage_get_descriptor_data(cid);
-                uint16_t       descLen = hid_descriptor_storage_get_descriptor_len(cid);
+                uint16_t       descLen;
+                const uint8_t* desc = classic_descriptor(pad, cid, &descLen);
 
                 /* BTstack hid_host prepends 0xA1 (HID DATA | INPUT) header byte on Classic reports! */
                 if (report[0] == 0xA1u && reportLen > 1u) {
@@ -1135,7 +1156,7 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                 if (pad->padType == BT_PAD_GENERIC_HID) {
                     if (report[0] == 0x31u && reportLen >= 70u)      pad->padType = BT_PAD_DUALSENSE;
                     else if (report[0] == 0x11u && reportLen >= 70u) pad->padType = BT_PAD_DS4;
-                    else if (report[0] == 0x01u && reportLen == 10u) {
+                    else if (descLen == 0u && report[0] == 0x01u && reportLen == 10u) { /* GameSir Nova also sends id 1 x10 B */
                         pad->padType = BT_PAD_DS4;
                         send_classic_pad_init(pad);
                     }
@@ -1534,6 +1555,15 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
         case GAP_EVENT_INQUIRY_COMPLETE: {
             if (g_scanning && g_btstackWorking && g_scanPhase != SCAN_PHASE_BLE) {
                 DWORD now = GetTickCount();
+                if (!hci_le_supported()) {
+                    /* Classic-only dongle (PC850): resolve names, then run another Classic round */
+                    pump_next_rnr();
+                    if ((int32_t)(g_scanEndTick - now) > 1500) {
+                        g_scanPhaseEndTick = now + 6500u;
+                        gap_inquiry_start(4u);
+                    }
+                    break;
+                }
                 if ((int32_t)(g_scanEndTick - now) > 1500) {
                     g_scanPhase        = SCAN_PHASE_BLE;
                     g_scanPhaseEndTick = now + 5000u;
@@ -1869,6 +1899,12 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
 static VOID start_btstack_once(VOID) {
     PVOID                 tlvCtx = NULL;
     const btstack_tlv_t*  tlvImpl;
+    USHORT                vid = 0, pid = 0;
+    BOOL                  isPc850;
+
+    BtUsb_GetDongleInfo(&vid, &pid, NULL, NULL, NULL, NULL);
+    isPc850 = (vid == 0x22B8u && pid == 0x0850u); /* Motorola PC850 / BCM2035, Classic-only (PR #1) */
+    bt360_hci_set_legacy_usb(isPc850 ? 1 : 0);
 
     if (!g_btstackInitialized) {
         btstack_memory_init();
@@ -1902,7 +1938,8 @@ static VOID start_btstack_once(VOID) {
         battery_service_client_init();
 
         /* GAP + BlueRetro-grade CSR8510 Piconet Master / Link Policy / BLE Stability settings */
-        hci_set_inquiry_mode(INQUIRY_MODE_RSSI_AND_EIR);
+        /* PC850 rejects extended inquiry; others are negotiated down by their LMP features in hci.c */
+        hci_set_inquiry_mode(isPc850 ? INQUIRY_MODE_STANDARD : INQUIRY_MODE_RSSI_AND_EIR);
         hci_set_master_slave_policy(0);                  /* Xbox ALWAYS Master (no broken scatternets!) */
         gap_set_allow_role_switch(true);
         gap_set_default_link_policy_settings(0x0001u);   /* Role Switch ON, Sniff OFF (zero A2DP jitter) */
@@ -2286,6 +2323,8 @@ VOID BtHost_TickPassive(VOID) {
             BtLog_Printf("SCAN: Fase BLE terminada -> reiniciando fase Classic GIAC (5.1 s)...");
             gap_inquiry_set_lap(0x9E8B33u);
             gap_inquiry_start(4u);
+        } else if (!hci_le_supported() && (int32_t)(now - g_scanPhaseEndTick) >= 0) {
+            g_scanPhaseEndTick = now + 6500u; /* Classic-only: the inquiry-complete event starts the next round */
         } else if (g_scanPhase != SCAN_PHASE_BLE && (int32_t)(now - g_scanPhaseEndTick) >= 0) {
             g_scanPhase        = SCAN_PHASE_BLE;
             g_scanPhaseEndTick = now + 5000u;
@@ -2305,6 +2344,12 @@ VOID BtHost_TickPassive(VOID) {
     } else if (g_btstackWorking && !g_acceptTimeoutSet && hci_can_send_command_packet_now()) {
         g_acceptTimeoutSet = TRUE;
         hci_send_cmd(&bt360_hci_write_conn_accept_timeout, 0x7D00u); /* 20.0 s Connection Accept Timeout (BlueRetro) */
+    }
+    if (g_btstackPoweredOn && !g_btstackWorking) {
+        /* 3 = PC850 stuck in HCI init (only the legacy flag returns it): one USB reset, re-attach restarts BTstack */
+        if (bt360_hci_watchdog_tick(GetTickCount()) == 3 && BtUsb_RecoverMotorolaBoot()) {
+            BtLog_Printf("HCI COMPAT: PC850 atascado iniciando -> reinicio USB del adaptador (una vez).");
+        }
     }
     if (g_btstackWorking) {
         int wd = bt360_hci_watchdog_tick(GetTickCount());
@@ -2415,7 +2460,7 @@ VOID BtHost_TickPassive(VOID) {
         }
 
         /* Sync LE hardware whitelist once per pairing change (fits controller le_whitelist_capacity cleanly!) */
-        if (!g_bleWlConfigured && g_pairedLoaded && !g_bleBgScanActive && !g_scanning && !g_bleConnecting) {
+        if (hci_le_supported() && !g_bleWlConfigured && g_pairedLoaded && !g_bleBgScanActive && !g_scanning && !g_bleConnecting) {
             ULONG k;
             ULONG bleCount = 0;
             uint8_t wlCap = bt360_get_le_whitelist_capacity();

@@ -4,6 +4,7 @@
 #include "bt360_log.h"
 #include "krnl_usbd.h"
 #include "hci.h"
+#include <ppcintrinsics.h>
 #include <string.h>
 
 /*
@@ -110,11 +111,20 @@ typedef struct _BT_DS3_USB_CTX {
 } BT_DS3_USB_CTX;
 
 /* Xenon L2 cache-line aligned (128 B) DMA transfer buffers */
-__declspec(align(128)) static uint8_t g_dmaCmdBuf[280];
-__declspec(align(128)) static uint8_t g_dmaIntBuf[64];
+/* Sizes are whole cache lines so a cache flush never touches unrelated data (PR #1, PC850). */
+__declspec(align(128)) static uint8_t g_dmaCmdBuf[384];
+__declspec(align(128)) static uint8_t g_dmaIntBuf[128];
 __declspec(align(128)) static uint8_t g_dmaBulkInBuf[512]; /* 512 B for USB 2.0 High-Speed BT 5.x/6.0 dongles */
-__declspec(align(128)) static uint8_t g_dmaBulkOutBuf[BT_MAX_PKT_BYTES];
+__declspec(align(128)) static uint8_t g_dmaBulkOutBuf[(BT_MAX_PKT_BYTES + 127u) & ~127u];
 __declspec(align(128)) static uint8_t g_dmaDs3Buf[16];
+
+/* Write back + invalidate the buffer's cache lines around a DMA transfer */
+static VOID usb_dma_sync(void* buffer, ULONG length) {
+    uintptr_t line = (uintptr_t)buffer & ~(uintptr_t)127u;
+    uintptr_t end  = (uintptr_t)buffer + length;
+    for (; line < end; line += 128u) __dcbf(0, (void*)line);
+    __sync();
+}
 
 static BT_USB_CTX        g_usb;
 static BT_DS3_USB_CTX    g_ds3;
@@ -221,6 +231,7 @@ static VOID submit_interrupt_in(VOID) {
         reqLen = 16u;
     }
     memset(g_dmaIntBuf, 0, reqLen);
+    usb_dma_sync(g_dmaIntBuf, reqLen);
     g_usb.intTrb.savedEndpoint = g_usb.intTrb.endpoint;
     g_usb.intTrb.callback      = OnInterruptComplete;
     g_usb.intTrb.flags         = 1;
@@ -241,6 +252,7 @@ static VOID submit_bulk_in(VOID) {
         reqLen = 64u;
     }
     memset(g_dmaBulkInBuf, 0, reqLen);
+    usb_dma_sync(g_dmaBulkInBuf, reqLen);
     g_usb.bulkInTrb.savedEndpoint = g_usb.bulkInTrb.endpoint;
     g_usb.bulkInTrb.callback      = OnBulkInComplete;
     g_usb.bulkInTrb.flags         = 1;
@@ -297,6 +309,7 @@ static VOID PumpTxOnCpu2(VOID) {
     KfReleaseSpinLock(&g_txLock, oldIrql);
 
     if (cmdLen > 0) {
+        usb_dma_sync(g_dmaCmdBuf, cmdLen);
         g_usb.ctrlTrb.trb.savedEndpoint         = g_usb.ctrlTrb.trb.endpoint;
         g_usb.ctrlTrb.trb.callback              = OnControlComplete;
         g_usb.ctrlTrb.trb.flags                 = 1;
@@ -311,6 +324,7 @@ static VOID PumpTxOnCpu2(VOID) {
     }
 
     if (aclLen > 0) {
+        usb_dma_sync(g_dmaBulkOutBuf, aclLen);
         g_usb.bulkOutTrb.savedEndpoint = g_usb.bulkOutTrb.endpoint;
         g_usb.bulkOutTrb.callback      = OnBulkOutComplete;
         g_usb.bulkOutTrb.flags         = 1;
@@ -320,12 +334,27 @@ static VOID PumpTxOnCpu2(VOID) {
     }
 }
 
+/* One-shot USB reset of a Motorola PC850 whose HCI init stalled at boot (PR #1) */
+static volatile BOOL g_deviceResetRequested = FALSE;
+static BOOL          g_motorolaBootResetDone = FALSE;
+static PVOID         g_deviceResetNode       = NULL;
+static ULONG         g_deviceResetGeneration = 0;
+
 /* Non-blocking DPC targeted to CPU 2 (TargetNumber = 3) */
 static VOID UsbTxDpcRoutine(PKDPC_K Dpc, PVOID DeferredContext, PVOID SysArg1, PVOID SysArg2) {
     (void)Dpc;
     (void)DeferredContext;
     (void)SysArg1;
     (void)SysArg2;
+    if (g_deviceResetRequested) {
+        g_deviceResetRequested = FALSE;
+        if (g_usb.attached && !g_usb.removing && g_usb.device == g_deviceResetNode &&
+            g_usb.attachGen == g_deviceResetGeneration) {
+            BtLog_Printf("USB RECOVERY: reinicio del Motorola PC850 via UsbdResetDevice(dev, 1).");
+            UsbdResetDevice(g_usb.device, 1u);
+            return; /* removal + re-enumeration own the endpoints now */
+        }
+    }
     if (g_usb.attached && !g_usb.removing && g_usb.ready) {
         if (g_usb.intEpOpen && !g_usb.intPending) {
             submit_interrupt_in();
@@ -454,6 +483,7 @@ static VOID OnInterruptComplete(PUSB_TRB Trb, NTSTATUS Status) {
     }
 
     if (rxLen > 0) {
+        usb_dma_sync(g_dmaIntBuf, rxLen);
         if (g_usb.evtAsmLen == 0 && rxLen >= 2u) {
             g_usb.evtExpectedLen = (uint16_t)(2u + g_dmaIntBuf[1]);
         }
@@ -510,6 +540,7 @@ static VOID OnBulkInComplete(PUSB_TRB Trb, NTSTATUS Status) {
     }
 
     if (rxLen > 0) {
+        usb_dma_sync(g_dmaBulkInBuf, rxLen);
         if ((ULONG)g_usb.aclAsmLen + rxLen <= sizeof(g_usb.aclAsm)) {
             memcpy(&g_usb.aclAsm[g_usb.aclAsmLen], g_dmaBulkInBuf, rxLen);
             g_usb.aclAsmLen = (uint16_t)(g_usb.aclAsmLen + rxLen);
@@ -1152,6 +1183,16 @@ const hci_transport_t* BtUsb_GetTransport(VOID) {
 
 BOOL BtUsb_IsDongleReady(VOID) {
     return g_usb.ready;
+}
+
+BOOL BtUsb_RecoverMotorolaBoot(VOID) {
+    if (g_motorolaBootResetDone || !g_usb.ready || g_usb.vid != 0x22B8u || g_usb.pid != 0x0850u) return FALSE;
+    g_motorolaBootResetDone = TRUE; /* once per boot: a dongle that still fails stays off instead of looping */
+    g_deviceResetNode       = g_usb.device;
+    g_deviceResetGeneration = g_usb.attachGen;
+    g_deviceResetRequested  = TRUE;
+    KeInsertQueueDpc(&g_txDpc, NULL, NULL);
+    return TRUE;
 }
 
 ULONG BtUsb_GetAttachGeneration(VOID) {

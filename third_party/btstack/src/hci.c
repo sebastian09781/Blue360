@@ -118,6 +118,14 @@
 #define HCI_RESET_RESEND_TIMEOUT_MS 200
 #endif
 
+static bool bt360_legacy_usb_controller = false;
+#ifdef __cplusplus
+extern "C"
+#endif
+void bt360_hci_set_legacy_usb(int enabled) {
+    bt360_legacy_usb_controller = enabled != 0;
+}
+
 // Names are arbitrarily shortened to 32 bytes if not requested otherwise
 #ifndef GAP_INQUIRY_MAX_NAME_LEN
 #define GAP_INQUIRY_MAX_NAME_LEN 32
@@ -1881,8 +1889,14 @@ static void hci_run_gap_tasks_classic(void){
     }
     if ((hci_stack->gap_tasks_classic & GAP_TASK_SET_EIR_DATA) != 0) {
         hci_stack->gap_tasks_classic &= ~GAP_TASK_SET_EIR_DATA;
-        gap_run_set_eir_data();
-        return;
+        /* LMP feature bit 48: Extended Inquiry Response. Features are known
+         * here, unlike gap_set_local_name() before HCI_POWER_ON. */
+        if (hci_stack->inquiry_mode == INQUIRY_MODE_RSSI_AND_EIR &&
+            (hci_stack->local_supported_features[6] & 1u) != 0u) {
+            gap_run_set_eir_data();
+            return;
+        }
+        log_info("BT360 COMPAT: EIR skipped (controller has no EIR support)");
     }
     if ((hci_stack->gap_tasks_classic & GAP_TASK_SET_DEFAULT_LINK_POLICY) != 0) {
         hci_stack->gap_tasks_classic &= ~GAP_TASK_SET_DEFAULT_LINK_POLICY;
@@ -1898,8 +1912,11 @@ static void hci_run_gap_tasks_classic(void){
     // write page scan type
     if ((hci_stack->gap_tasks_classic & GAP_TASK_WRITE_PAGE_SCAN_TYPE) != 0) {
         hci_stack->gap_tasks_classic &= ~GAP_TASK_WRITE_PAGE_SCAN_TYPE;
-        hci_send_cmd(&hci_write_page_scan_type, hci_stack->new_page_scan_type);
-        return;
+        /* LMP bit 29: interlaced page scan. Reset defaults to standard. */
+        if ((hci_stack->local_supported_features[3] & 0x20u) != 0u) {
+            hci_send_cmd(&hci_write_page_scan_type, hci_stack->new_page_scan_type);
+            return;
+        }
     }
     // write page timeout
     if ((hci_stack->gap_tasks_classic & GAP_TASK_WRITE_PAGE_TIMEOUT) != 0) {
@@ -2020,7 +2037,11 @@ static void hci_initializing_run(void){
 
 #ifndef HAVE_HOST_CONTROLLER_API
             // prepare reset if command complete not received in 100ms
-            btstack_run_loop_set_timer(&hci_stack->timeout, HCI_RESET_RESEND_TIMEOUT_MS);
+            /* USB BCM2035 responses exceeded the UART-oriented 200ms retry
+             * window on the console. Do not queue a second Reset that will
+             * invalidate the next initialization command. */
+            btstack_run_loop_set_timer(&hci_stack->timeout,
+                                      bt360_legacy_usb_controller ? 1500u : HCI_RESET_RESEND_TIMEOUT_MS);
             btstack_run_loop_set_timer_handler(&hci_stack->timeout, hci_initialization_timeout_handler);
             btstack_run_loop_add_timer(&hci_stack->timeout);
 #endif
@@ -2066,6 +2087,13 @@ static void hci_initializing_run(void){
             break;
         case HCI_INIT_SEND_READ_LOCAL_NAME:
 #if defined(ENABLE_CLASSIC)
+            /* This optional diagnostic read returns a 255-byte HCI event.
+             * In the PC850 console trace it completes only after recovery.
+             * It is not needed for the address, features, inquiry or HID.
+             * We still set our own local name later in the GAP tasks. */
+            if (bt360_legacy_usb_controller) {
+                log_info("BT360 COMPAT r2: skipping optional BCM2035 Read_Local_Name");
+            } else
 #ifdef ENABLE_AIROC_DOWNLOAD_MODE
             if (!hci_stack->init_airoc_download_mode)
 #endif
@@ -2276,9 +2304,23 @@ static void hci_initializing_run(void){
 
         case HCI_INIT_WRITE_INQUIRY_MODE:
             if (hci_classic_supported()){
-                hci_stack->substate = HCI_INIT_W4_WRITE_INQUIRY_MODE;
-                hci_send_cmd(&hci_write_inquiry_mode, (int) hci_stack->inquiry_mode);
-                break;
+                /* Negotiate extended -> RSSI -> standard using LMP bits 48/30.
+                 * Standard is the reset default, so old controllers need no
+                 * Write_Inquiry_Mode command at all. */
+                if (hci_stack->inquiry_mode == INQUIRY_MODE_RSSI_AND_EIR &&
+                    (hci_stack->local_supported_features[6] & 1u) == 0u) {
+                    hci_stack->inquiry_mode = INQUIRY_MODE_RSSI;
+                }
+                if (hci_stack->inquiry_mode == INQUIRY_MODE_RSSI &&
+                    (hci_stack->local_supported_features[3] & 0x40u) == 0u) {
+                    hci_stack->inquiry_mode = INQUIRY_MODE_STANDARD;
+                }
+                log_info("BT360 COMPAT: inquiry mode %u", (unsigned)hci_stack->inquiry_mode);
+                if (hci_stack->inquiry_mode != INQUIRY_MODE_STANDARD) {
+                    hci_stack->substate = HCI_INIT_W4_WRITE_INQUIRY_MODE;
+                    hci_send_cmd(&hci_write_inquiry_mode, (int) hci_stack->inquiry_mode);
+                    break;
+                }
             }
 
             /* fall through */
@@ -2621,6 +2663,13 @@ static bool hci_initializing_event_handler_command_completed(const uint8_t * pac
     if (hci_event_packet_get_type(packet) == HCI_EVENT_COMMAND_COMPLETE){
         uint16_t opcode = little_endian_read_16(packet,3);
         if (opcode == hci_stack->last_cmd_opcode){
+            if (opcode == HCI_OPCODE_HCI_WRITE_INQUIRY_MODE && packet[5] != ERROR_CODE_SUCCESS) {
+                /* A rejected mode leaves the controller in its reset default.
+                 * Continue in standard mode and drop extended GAP tasks. */
+                hci_stack->inquiry_mode = INQUIRY_MODE_STANDARD;
+                hci_stack->gap_tasks_classic &= ~GAP_TASK_SET_EIR_DATA;
+                log_info("BT360 COMPAT: inquiry mode rejected, falling back to standard");
+            }
             command_completed = true;
             log_debug("Command complete for expected opcode %04x at substate %u", opcode, hci_stack->substate);
         } else {
@@ -2663,6 +2712,9 @@ static bool hci_initializing_event_handler_command_completed(const uint8_t * pac
 
 #ifndef HAVE_HOST_CONTROLLER_API
 static void hci_initializing_event_handler_resends(const uint8_t * packet){
+    /* The legacy USB path uses a longer Reset timeout. A late duplicate
+     * Reset completion must not cause a second Read_Local_Version command. */
+    if (bt360_legacy_usb_controller) return;
 
     // Late response (> 100 ms) for HCI Reset e.g. on Toshiba TC35661:
     // Command complete for HCI Reset arrives after we've resent the HCI Reset command
@@ -3243,6 +3295,17 @@ static void handle_command_complete_event(uint8_t * packet, uint16_t size){
         case HCI_OPCODE_HCI_READ_LOCAL_SUPPORTED_FEATURES:
             if (size < (OFFSET_OF_DATA_IN_COMMAND_COMPLETE + 9u)) break;
             (void)memcpy(hci_stack->local_supported_features, &packet[OFFSET_OF_DATA_IN_COMMAND_COMPLETE + 1], 8);
+            /* These tasks may have been queued before power-on, when features
+             * were unknown. Drop them now so HCI_INIT_DONE never waits for an
+             * event from a task that was skipped without sending a command. */
+            if (hci_stack->inquiry_mode != INQUIRY_MODE_RSSI_AND_EIR ||
+                (hci_stack->local_supported_features[6] & 1u) == 0u) {
+                hci_stack->gap_tasks_classic &= ~GAP_TASK_SET_EIR_DATA;
+                log_info("BT360 COMPAT: EIR disabled by controller features");
+            }
+            if ((hci_stack->local_supported_features[3] & 0x20u) == 0u) {
+                hci_stack->gap_tasks_classic &= ~GAP_TASK_WRITE_PAGE_SCAN_TYPE;
+            }
 
 #ifdef ENABLE_CLASSIC
             // determine usable ACL packet types based on host buffer size and supported features
@@ -6985,6 +7048,7 @@ static bool hci_whitelist_modification_process(void){
 }
 
 static bool hci_run_general_gap_le(void){
+    if (!hci_le_supported()) return false;
 
 #if defined(ENABLE_LE_EXTENDED_ADVERTISING) || defined(ENABLE_LE_WHITELIST_TOUCH_AFTER_RESOLVING_LIST_UPDATE)
     btstack_linked_list_iterator_t lit;
@@ -9435,7 +9499,9 @@ void gap_set_local_name(const char * local_name){
     hci_stack->local_name = local_name;
     hci_stack->gap_tasks_classic |= GAP_TASK_SET_LOCAL_NAME;
     // also update EIR if not set by user
-    if (hci_stack->eir_data == NULL){
+    if (hci_stack->eir_data == NULL && hci_stack->inquiry_mode == INQUIRY_MODE_RSSI_AND_EIR &&
+        (hci_stack->state == HCI_STATE_OFF ||
+         (hci_stack->local_supported_features[6] & 1u) != 0u)){
         hci_stack->gap_tasks_classic |= GAP_TASK_SET_EIR_DATA;
     }
     hci_run();
@@ -12035,6 +12101,21 @@ extern "C" uint8_t bt360_get_le_whitelist_capacity(void) {
 
 extern "C" int bt360_hci_watchdog_tick(uint32_t now_ms) {
     static uint32_t zero_since_ms = 0;
+    static uint32_t init_since_ms = 0;
+    static int      init_substate = -1;
+    /* Legacy PC850 only: init stuck on one step for 8 s -> 3 asks the host for one USB reset (PR #1) */
+    if (bt360_legacy_usb_controller && hci_stack != NULL && hci_stack->state == HCI_STATE_INITIALIZING) {
+        if (init_since_ms == 0 || init_substate != (int)hci_stack->substate) {
+            init_since_ms = (now_ms != 0) ? now_ms : 1;
+            init_substate = (int)hci_stack->substate;
+        } else if ((int32_t)(now_ms - init_since_ms) >= 8000) {
+            log_error("BT360 COMPAT: init stuck at substate %d opcode %04x", init_substate, hci_stack->last_cmd_opcode);
+            init_since_ms = 0;
+            return 3;
+        }
+        return 0;
+    }
+    init_since_ms = 0;
     if (hci_stack == NULL || hci_stack->state != HCI_STATE_WORKING) {
         zero_since_ms = 0;
         bt360_hci_watchdog_consec = 0;

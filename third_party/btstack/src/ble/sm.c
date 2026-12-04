@@ -2848,6 +2848,9 @@ static bool sm_run_non_connection_logic(void){
 static bool sm_run_ready(void) {
     // assert that stack has already booted
     if (hci_get_state() != HCI_STATE_WORKING) return false;
+    /* No SMP/LE crypto commands on a Classic-only controller (e.g. PC850).
+     * Otherwise IRK/DHK generation submits LE_Encrypt to unsupported hardware. */
+    if (!hci_le_supported()) return false;
 
     // assert that we can send at least commands
     if (!hci_can_send_command_packet_now()) return false;
@@ -3899,6 +3902,10 @@ static void sm_event_packet_handler (uint8_t packet_type, uint16_t channel, uint
                 case BTSTACK_EVENT_STATE:
                     switch (btstack_event_state_get_state(packet)){
                         case HCI_STATE_WORKING:
+                            if (!hci_le_supported()) {
+                                log_info("BT360 COMPAT: skipping LE security setup on Classic-only controller");
+                                break;
+                            }
                             log_info("HCI Working!");
                             // setup IR/ER with TLV
                             btstack_tlv_get_instance(&sm_tlv_impl, &sm_tlv_context);

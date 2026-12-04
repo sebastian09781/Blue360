@@ -299,6 +299,8 @@ VOID     XapiThreadStartup(PTHREAD_START_FN_K StartRoutine, PVOID StartContext);
 NTSTATUS XexGetModuleHandle(const char* ModuleName, PHANDLE ModuleHandle);
 NTSTATUS XexGetProcedureAddress(HANDLE ModuleHandle, ULONG Ordinal, PVOID* Address);
 
+VOID UsbdResetDevice(PVOID DeviceHandle, DWORD Reenumerate);
+
 /* Xbox 360 USBD kernel exports (linked directly via xboxkrnl.lib) */
 VOID UsbdRegisterDriverObject(PUSB_DRIVER_OBJECT DriverObject);
 VOID UsbdUnregisterDriverObject(PUSB_DRIVER_OBJECT DriverObject);
