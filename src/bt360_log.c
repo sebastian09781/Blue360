@@ -1,4 +1,5 @@
 #include "bt360_log.h"
+#include "bt360_lang.h"
 #include "krnl_usbd.h"
 #include <stdarg.h>
 #include <string.h>
@@ -19,11 +20,39 @@ static volatile ULONG g_droppedBytes = 0;
 static char           g_fmtBody[BT_LOG_LINE_MAX];
 static char           g_fmtLine[BT_LOG_LINE_MAX + 32u];
 
+static volatile BOOL g_loggerReady;
+__declspec(align(16)) static BYTE g_logWakeEvent[32];
+static VOID flush_disk_sync(VOID);
+
+static VOID log_writer_thread(PVOID context) {
+    LARGE_INTEGER_K timeout;
+    (void)context;
+    timeout.QuadPart = -10000000LL; /* Retry startup HDD availability every second. */
+    for (;;) {
+        DWORD started;
+        KeWaitForSingleObject(g_logWakeEvent, 0u, 0u, FALSE, &timeout);
+        flush_disk_sync();
+        started = GetTickCount();
+        BtLang_PollSettings();
+        BtLog_SlowStage("config HDD (thread de IO)", started);
+    }
+}
+
 VOID BtLog_Init(VOID) {
     g_ringHead     = 0;
     g_ringTail     = 0;
     g_ringSpinLock = 0;
     g_droppedBytes = 0;
+    {
+        HANDLE thread = NULL;
+        ULONG tid = 0;
+        KeInitializeEvent(g_logWakeEvent, 1u, FALSE);
+        if (NT_SUCCESS(ExCreateThread(&thread, 0x8000u, &tid, XapiThreadStartup,
+                                      log_writer_thread, NULL, EX_CREATE_FLAG_SYSTEM | 0x10000000u)) && thread) {
+            g_loggerReady = TRUE;
+            NtClose(thread);
+        }
+    }
 }
 
 /*
@@ -84,7 +113,12 @@ VOID BtLog_Printf(const char* fmt, ...) {
     KfReleaseSpinLock(&g_ringSpinLock, oldIrql);
 }
 
-/* Static flush buffer (strictly used on single PASSIVE_LEVEL worker thread — saves 4 KB stack!) */
+VOID BtLog_SlowStage(const char* stage, DWORD started) {
+    DWORD elapsed = GetTickCount() - started;
+    if (elapsed >= 50u) BtLog_Printf("SLOW STAGE: %s demorou %lu ms", stage, (unsigned long)elapsed);
+}
+
+/* Static flush buffer (strictly used by the dedicated logger thread). */
 static char           g_flushChunk[BT_LOG_CHUNK_MAX];
 
 BOOL BtFile_Exists(const char* ntPath) {
@@ -105,7 +139,12 @@ BOOL BtFile_Exists(const char* ntPath) {
 }
 
 /* MUST be called strictly at PASSIVE_LEVEL (worker thread). */
+/* Public callers only signal; the logger is the sole owner of file IO/scratch. */
 VOID BtLog_FlushToDisk(VOID) {
+    if (g_loggerReady) KeSetEvent(g_logWakeEvent, 0, FALSE);
+}
+
+static VOID flush_disk_sync(VOID) {
     ULONG             count;
     ANSI_STRING       pathStr;
     OBJECT_ATTRIBUTES oa;

@@ -224,6 +224,8 @@ int      RtlSnprintf(char* Buffer, size_t Count, const char* Format, ...);
 int      RtlVsnprintf(char* Buffer, size_t Count, const char* Format, va_list Args);
 
 KIRQL    KfAcquireSpinLock(PULONG SpinLock);
+NTSTATUS KeSetAffinityThread(PVOID Thread, ULONG Affinity, PULONG PreviousAffinity);
+LONG     KeSetBasePriorityThread(PVOID Thread, LONG Increment);
 VOID     KfReleaseSpinLock(PULONG SpinLock, KIRQL NewIrql);
 
 VOID     KeInitializeDpc(PKDPC_K Dpc, PKDEFERRED_ROUTINE_K DeferredRoutine, PVOID DeferredContext);
@@ -298,6 +300,8 @@ VOID     XapiThreadStartup(PTHREAD_START_FN_K StartRoutine, PVOID StartContext);
 
 NTSTATUS XexGetModuleHandle(const char* ModuleName, PHANDLE ModuleHandle);
 NTSTATUS XexGetProcedureAddress(HANDLE ModuleHandle, ULONG Ordinal, PVOID* Address);
+
+VOID UsbdResetDevice(PVOID DeviceHandle, DWORD Reenumerate);
 
 /* Xbox 360 USBD kernel exports (linked directly via xboxkrnl.lib) */
 VOID UsbdRegisterDriverObject(PUSB_DRIVER_OBJECT DriverObject);

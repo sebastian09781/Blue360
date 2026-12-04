@@ -1,0 +1,27 @@
+# Imports from the public Xbox 360 kernel export table (Xenia xboxkrnl_table.inc).
+# Entries already supplied by xsdk's plugin runtime are omitted.
+xboxkrnl.exe 0x06F KeInitializeDpc
+xboxkrnl.exe 0x066 KeGetCurrentProcessType
+xboxkrnl.exe 0x070 KeInitializeEvent
+xboxkrnl.exe 0x082 KeQueryInterruptTime
+xboxkrnl.exe 0x097 KeSetAffinityThread
+xboxkrnl.exe 0x099 KeSetBasePriorityThread
+xboxkrnl.exe 0x07B KeInsertQueueDpc
+xboxkrnl.exe 0x08E KeRemoveQueueDpc
+xboxkrnl.exe 0x0B1 KfAcquireSpinLock
+xboxkrnl.exe 0x0B4 KfReleaseSpinLock
+xboxkrnl.exe 0x14D _vsnprintf
+xboxkrnl.exe 0x2E4 UsbdAddDeviceComplete
+xboxkrnl.exe 0x2E5 UsbdCancelAsyncTransfer
+xboxkrnl.exe 0x2E6 UsbdGetDeviceSpeed
+xboxkrnl.exe 0x2E8 UsbdGetEndpointDescriptor
+xboxkrnl.exe 0x2EA UsbdOpenDefaultEndpoint
+xboxkrnl.exe 0x2EB UsbdOpenEndpoint
+xboxkrnl.exe 0x2EC UsbdQueueAsyncTransfer
+xboxkrnl.exe 0x2ED UsbdQueueCloseDefaultEndpoint
+xboxkrnl.exe 0x2EE UsbdQueueCloseEndpoint
+xboxkrnl.exe 0x2EF UsbdRemoveDeviceComplete
+xboxkrnl.exe 0x2F3 UsbdRegisterDriverObject
+xboxkrnl.exe 0x2F4 UsbdUnregisterDriverObject
+xboxkrnl.exe 0x2F7 UsbdGetDeviceDescriptor
+xboxkrnl.exe 0x2F6 UsbdResetDevice

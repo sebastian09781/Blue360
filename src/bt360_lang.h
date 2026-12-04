@@ -30,6 +30,7 @@ extern "C" {
 
 /* Language chosen in BT360 Manager (byte 2 of Hdd1:\bt360_theme.cfg: 1 ES, 2 EN, 3 PT; default ES). PASSIVE_LEVEL only. */
 const char* BtLang_Str(BT_LSTR id);
+VOID BtLang_PollSettings(VOID); /* Dedicated IO thread only; getters use cached data. */
 
 /* Format a localized string and show it as a native Xbox toast */
 VOID BtLang_Notify(BT_LSTR id, ...);

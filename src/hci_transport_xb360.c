@@ -4,6 +4,7 @@
 #include "bt360_log.h"
 #include "krnl_usbd.h"
 #include "hci.h"
+#include <ppcintrinsics.h>
 #include <string.h>
 
 /*
@@ -27,6 +28,7 @@
 
 #define BT_TX_QUEUE_CAP             16u
 #define BT_RX_QUEUE_CAP             64u
+#define BT_EVT_QUEUE_CAP            32u
 #define BT_MAX_PKT_BYTES            688u /* 4 B HCI ACL header + 679 B 2-DH5 ACL payload + margin */
 
 typedef struct _BT_PKT_SLOT {
@@ -110,13 +112,40 @@ typedef struct _BT_DS3_USB_CTX {
 } BT_DS3_USB_CTX;
 
 /* Xenon L2 cache-line aligned (128 B) DMA transfer buffers */
-__declspec(align(128)) static uint8_t g_dmaCmdBuf[280];
-__declspec(align(128)) static uint8_t g_dmaIntBuf[64];
+/* Entire cache lines belong to each buffer. A cache operation must never
+ * cover unrelated CPU state, even for a three-byte HCI command. */
+__declspec(align(128)) static uint8_t g_dmaCmdBuf[384];
+__declspec(align(128)) static uint8_t g_dmaIntBuf[128];
 __declspec(align(128)) static uint8_t g_dmaBulkInBuf[512]; /* 512 B for USB 2.0 High-Speed BT 5.x/6.0 dongles */
-__declspec(align(128)) static uint8_t g_dmaBulkOutBuf[BT_MAX_PKT_BYTES];
-__declspec(align(128)) static uint8_t g_dmaDs3Buf[16];
+__declspec(align(128)) static uint8_t g_dmaBulkOutBuf[(BT_MAX_PKT_BYTES + 127u) & ~127u];
+
+static VOID usb_dma_sync(void* buffer, ULONG length) {
+    uintptr_t line = (uintptr_t)buffer & ~(uintptr_t)127u;
+    uintptr_t end = (uintptr_t)buffer + length;
+    for (; line < end; line += 128u) {
+#ifdef BT360_XSDK
+        __asm__ __volatile__("dcbf 0,%0" :: "r"(line) : "memory");
+#else
+        __dcbf(0, (void*)line);
+#endif
+    }
+#ifdef BT360_XSDK
+    __asm__ __volatile__("sync" ::: "memory");
+#else
+    __sync();
+#endif
+}
 
 static BT_USB_CTX        g_usb;
+/* Cancellation is requested by PASSIVE_LEVEL but executed on the USB DPC.
+ * Busy flags remain set until the actual completion callback arrives. */
+static volatile BOOL g_ctrlCancelRequested = FALSE;
+static volatile BOOL g_bulkCancelRequested = FALSE;
+static volatile BOOL g_ctrlCancelIssued = FALSE;
+static volatile BOOL g_bulkCancelIssued = FALSE;
+static volatile BOOL g_transportError = FALSE;
+static ULONG g_usbTraceTxCount = 0;
+static ULONG g_usbTraceRxCount = 0;
 static BT_DS3_USB_CTX    g_ds3;
 static USB_DRIVER_OBJECT g_btDriver;
 static KDPC_K            g_txDpc;
@@ -172,6 +201,9 @@ static volatile ULONG g_bulkOutDoneSeq = 0;
 /* Lock-protected static RX queue (CPU 2 -> PASSIVE_LEVEL BTstack thread) */
 static ULONG       g_rxLock = 0;
 static BT_PKT_SLOT g_rxQ[BT_RX_QUEUE_CAP];
+static struct { uint16_t len; uint8_t data[258]; } g_evtQ[BT_EVT_QUEUE_CAP];
+static ULONG g_evtHead, g_evtTail;
+static volatile ULONG g_evtDrops;
 static ULONG       g_rxHead = 0;
 static ULONG       g_rxTail = 0;
 static volatile ULONG g_rxDrops = 0;
@@ -197,6 +229,20 @@ static VOID rx_queue_push(uint8_t pktType, const uint8_t* data, uint16_t len) {
     }
 
     oldIrql = KfAcquireSpinLock(&g_rxLock);
+    if (pktType == HCI_EVENT_PACKET) {
+        nextHead = (g_evtHead + 1u) % BT_EVT_QUEUE_CAP;
+        if (nextHead != g_evtTail && len <= sizeof(g_evtQ[0].data)) {
+            g_evtQ[g_evtHead].len = len;
+            memcpy(g_evtQ[g_evtHead].data, data, len);
+            g_evtHead = nextHead;
+        } else {
+            g_evtDrops++;
+            g_transportError = TRUE;
+        }
+        KfReleaseSpinLock(&g_rxLock, oldIrql);
+        BtWorker_Wake();
+        return;
+    }
     nextHead = (g_rxHead + 1u) % BT_RX_QUEUE_CAP;
     if (nextHead != g_rxTail) {
         g_rxQ[g_rxHead].type = pktType;
@@ -205,9 +251,31 @@ static VOID rx_queue_push(uint8_t pktType, const uint8_t* data, uint16_t len) {
         g_rxHead = nextHead;
     } else {
         g_rxDrops++;
+        /* A missing ACL fragment corrupts L2CAP state; recover rather than silently hanging. */
+        g_transportError = TRUE;
     }
     KfReleaseSpinLock(&g_rxLock, oldIrql);
     BtWorker_Wake();
+}
+
+static BOOL rx_queue_pop(BT_PKT_SLOT* packet) {
+    BOOL found = FALSE;
+    KIRQL irql = KfAcquireSpinLock(&g_rxLock);
+    if (g_evtTail != g_evtHead) {
+        packet->type = HCI_EVENT_PACKET;
+        packet->len = g_evtQ[g_evtTail].len;
+        memcpy(packet->data, g_evtQ[g_evtTail].data, packet->len);
+        g_evtTail = (g_evtTail + 1u) % BT_EVT_QUEUE_CAP;
+        found = TRUE;
+    } else if (g_rxTail != g_rxHead) {
+        packet->type = g_rxQ[g_rxTail].type;
+        packet->len = g_rxQ[g_rxTail].len;
+        memcpy(packet->data, g_rxQ[g_rxTail].data, packet->len);
+        g_rxTail = (g_rxTail + 1u) % BT_RX_QUEUE_CAP;
+        found = TRUE;
+    }
+    KfReleaseSpinLock(&g_rxLock, irql);
+    return found;
 }
 
 /* Arm Interrupt IN (CPU 2 @ DISPATCH_LEVEL) */
@@ -221,6 +289,7 @@ static VOID submit_interrupt_in(VOID) {
         reqLen = 16u;
     }
     memset(g_dmaIntBuf, 0, reqLen);
+    usb_dma_sync(g_dmaIntBuf, reqLen);
     g_usb.intTrb.savedEndpoint = g_usb.intTrb.endpoint;
     g_usb.intTrb.callback      = OnInterruptComplete;
     g_usb.intTrb.flags         = 1;
@@ -241,6 +310,7 @@ static VOID submit_bulk_in(VOID) {
         reqLen = 64u;
     }
     memset(g_dmaBulkInBuf, 0, reqLen);
+    usb_dma_sync(g_dmaBulkInBuf, reqLen);
     g_usb.bulkInTrb.savedEndpoint = g_usb.bulkInTrb.endpoint;
     g_usb.bulkInTrb.callback      = OnBulkInComplete;
     g_usb.bulkInTrb.flags         = 1;
@@ -256,7 +326,7 @@ static VOID PumpTxOnCpu2(VOID) {
     uint16_t cmdLen = 0;
     uint16_t aclLen = 0;
 
-    if (!g_usb.attached || g_usb.removing || !g_usb.ready) {
+    if (!g_usb.attached || g_usb.removing || !g_usb.ready || g_transportError) {
         return;
     }
 
@@ -297,6 +367,12 @@ static VOID PumpTxOnCpu2(VOID) {
     KfReleaseSpinLock(&g_txLock, oldIrql);
 
     if (cmdLen > 0) {
+        usb_dma_sync(g_dmaCmdBuf, cmdLen);
+        if (g_usbTraceTxCount++ < 64u && cmdLen >= 3u) {
+            BtLog_Printf("USB HCI SUBMIT: op=0x%04X len=%u",
+                         (unsigned)((uint16_t)g_dmaCmdBuf[0] | ((uint16_t)g_dmaCmdBuf[1] << 8)),
+                         (unsigned)cmdLen);
+        }
         g_usb.ctrlTrb.trb.savedEndpoint         = g_usb.ctrlTrb.trb.endpoint;
         g_usb.ctrlTrb.trb.callback              = OnControlComplete;
         g_usb.ctrlTrb.trb.flags                 = 1;
@@ -311,6 +387,7 @@ static VOID PumpTxOnCpu2(VOID) {
     }
 
     if (aclLen > 0) {
+        usb_dma_sync(g_dmaBulkOutBuf, aclLen);
         g_usb.bulkOutTrb.savedEndpoint = g_usb.bulkOutTrb.endpoint;
         g_usb.bulkOutTrb.callback      = OnBulkOutComplete;
         g_usb.bulkOutTrb.flags         = 1;
@@ -321,11 +398,36 @@ static VOID PumpTxOnCpu2(VOID) {
 }
 
 /* Non-blocking DPC targeted to CPU 2 (TargetNumber = 3) */
+static volatile BOOL g_deviceResetRequested;
+static BOOL g_motorolaBootResetDone;
+static PVOID g_deviceResetNode;
+static ULONG g_deviceResetGeneration;
+
 static VOID UsbTxDpcRoutine(PKDPC_K Dpc, PVOID DeferredContext, PVOID SysArg1, PVOID SysArg2) {
     (void)Dpc;
     (void)DeferredContext;
     (void)SysArg1;
     (void)SysArg2;
+    if (g_deviceResetRequested) {
+        g_deviceResetRequested = FALSE;
+        if (g_usb.attached && !g_usb.removing && g_usb.device == g_deviceResetNode &&
+            g_usb.attachGen == g_deviceResetGeneration) {
+            BtLog_Printf("USB RECOVERY: reset direcionado do Motorola via UsbdResetDevice(dev, 1).");
+            UsbdResetDevice(g_usb.device, 1u);
+            return; /* Removal and re-enumeration own all endpoint lifetimes now. */
+        }
+    }
+    if (g_usb.attached && !g_usb.removing) {
+        /* Mark before calling cancel: cancellation may complete synchronously. */
+        if ((g_ctrlCancelRequested || g_transportError) && g_usb.ctrlBusy && !g_ctrlCancelIssued) {
+            g_ctrlCancelIssued = TRUE;
+            UsbdCancelAsyncTransfer(&g_usb.ctrlTrb);
+        }
+        if ((g_bulkCancelRequested || g_transportError) && g_usb.bulkOutBusy && !g_bulkCancelIssued) {
+            g_bulkCancelIssued = TRUE;
+            UsbdCancelAsyncTransfer(&g_usb.bulkOutTrb);
+        }
+    }
     if (g_usb.attached && !g_usb.removing && g_usb.ready) {
         if (g_usb.intEpOpen && !g_usb.intPending) {
             submit_interrupt_in();
@@ -340,6 +442,14 @@ static VOID UsbTxDpcRoutine(PKDPC_K Dpc, PVOID DeferredContext, PVOID SysArg1, P
 /* Control EP0 transfer completion (CPU 2 @ DISPATCH_LEVEL) */
 static VOID OnControlComplete(PUSB_TRB Trb, NTSTATUS Status) {
     (void)Trb;
+    if (g_usb.ready && g_usbTraceTxCount <= 64u) {
+        BtLog_Printf("USB HCI DONE: op=0x%04X status=0x%08lX len=%lu",
+                     (unsigned)((uint16_t)g_dmaCmdBuf[0] | ((uint16_t)g_dmaCmdBuf[1] << 8)),
+                     (unsigned long)Status, (unsigned long)g_usb.ctrlTrb.trb.length);
+    }
+    if (g_ctrlCancelIssued || !NT_SUCCESS(Status)) g_transportError = TRUE;
+    g_ctrlCancelRequested = FALSE;
+    g_ctrlCancelIssued = FALSE;
     g_usb.ctrlBusy = FALSE;
 
     if (g_usb.removing || !g_usb.attached) {
@@ -350,8 +460,8 @@ static VOID OnControlComplete(PUSB_TRB Trb, NTSTATUS Status) {
         BtLog_Printf("USB CTRL: Error status=0x%08lX (ready=%d)",
                      (unsigned long)Status, (int)g_usb.ready);
         if (g_usb.ready) {
-            InterlockedIncrement(&g_txSentEvents);
-            PumpTxOnCpu2();
+            KeInsertQueueDpc(&g_txDpc, NULL, NULL);
+            BtWorker_Wake();
         }
         return;
     }
@@ -370,6 +480,8 @@ static VOID OnControlComplete(PUSB_TRB Trb, NTSTATUS Status) {
         }
 
         interval = (g_usb.intInterval < 2u) ? 2u : (ULONG)g_usb.intInterval;
+        BtLog_Printf("USB INT CONFIG: packet=%u descriptorInterval=%u openInterval=%lu",
+                     (unsigned)g_usb.intMaxPkt, (unsigned)g_usb.intInterval, (unsigned long)interval);
         st = UsbdOpenEndpoint(g_usb.device, USB_ENDPOINT_TYPE_INTERRUPT,
                               g_usb.intEpAddr, g_usb.intMaxPkt, interval,
                               &g_usb.intTrb.endpoint);
@@ -454,6 +566,15 @@ static VOID OnInterruptComplete(PUSB_TRB Trb, NTSTATUS Status) {
     }
 
     if (rxLen > 0) {
+        /* No CPU access to the buffer is allowed between queue and callback.
+         * Clean+invalidate also preserves data if USBD used a CPU bounce copy. */
+        usb_dma_sync(g_dmaIntBuf, rxLen);
+        if (g_usbTraceRxCount++ < 64u) {
+            BtLog_Printf("USB INT FRAG: len=%lu assembled=%u expected=%u [%02X %02X %02X %02X]",
+                         (unsigned long)rxLen, (unsigned)g_usb.evtAsmLen, (unsigned)g_usb.evtExpectedLen,
+                         (unsigned)g_dmaIntBuf[0], (unsigned)(rxLen > 1 ? g_dmaIntBuf[1] : 0),
+                         (unsigned)(rxLen > 2 ? g_dmaIntBuf[2] : 0), (unsigned)(rxLen > 3 ? g_dmaIntBuf[3] : 0));
+        }
         if (g_usb.evtAsmLen == 0 && rxLen >= 2u) {
             g_usb.evtExpectedLen = (uint16_t)(2u + g_dmaIntBuf[1]);
         }
@@ -510,6 +631,7 @@ static VOID OnBulkInComplete(PUSB_TRB Trb, NTSTATUS Status) {
     }
 
     if (rxLen > 0) {
+        usb_dma_sync(g_dmaBulkInBuf, rxLen);
         if ((ULONG)g_usb.aclAsmLen + rxLen <= sizeof(g_usb.aclAsm)) {
             memcpy(&g_usb.aclAsm[g_usb.aclAsmLen], g_dmaBulkInBuf, rxLen);
             g_usb.aclAsmLen = (uint16_t)(g_usb.aclAsmLen + rxLen);
@@ -543,6 +665,9 @@ static VOID OnBulkInComplete(PUSB_TRB Trb, NTSTATUS Status) {
 /* Bulk OUT transfer completion (CPU 2 @ DISPATCH_LEVEL) */
 static VOID OnBulkOutComplete(PUSB_TRB Trb, NTSTATUS Status) {
     (void)Trb;
+    if (g_bulkCancelIssued || !NT_SUCCESS(Status)) g_transportError = TRUE;
+    g_bulkCancelRequested = FALSE;
+    g_bulkCancelIssued = FALSE;
     g_usb.bulkOutBusy = FALSE;
     g_bulkOutDoneSeq++;
 
@@ -551,7 +676,8 @@ static VOID OnBulkOutComplete(PUSB_TRB Trb, NTSTATUS Status) {
     }
 
     if (!g_usb.removing && g_usb.attached && g_usb.ready) {
-        InterlockedIncrement(&g_txSentEvents);
+        if (!g_transportError) InterlockedIncrement(&g_txSentEvents);
+        else KeInsertQueueDpc(&g_txDpc, NULL, NULL);
         BtWorker_Wake();
         PumpTxOnCpu2();
     }
@@ -855,12 +981,25 @@ static void xb360_transport_init(const void* config) {
 }
 
 static int xb360_transport_open(void) {
+    if (!BtUsb_IsTxIdle()) return -1;
+    g_transportError = FALSE;
     g_transportOpen = TRUE;
     return 0;
 }
 
 static int xb360_transport_close(void) {
+    KIRQL oldIrql;
     g_transportOpen = FALSE;
+    oldIrql = KfAcquireSpinLock(&g_txLock);
+    g_cmdTxHead = g_cmdTxTail = 0;
+    g_aclTxHead = g_aclTxTail = 0;
+    g_aclMediaTxHead = g_aclMediaTxTail = 0;
+    KfReleaseSpinLock(&g_txLock, oldIrql);
+    oldIrql = KfAcquireSpinLock(&g_rxLock);
+    g_rxHead = g_rxTail = 0;
+    g_evtHead = g_evtTail = 0;
+    KfReleaseSpinLock(&g_rxLock, oldIrql);
+    InterlockedExchange(&g_txSentEvents, 0);
     return 0;
 }
 
@@ -872,7 +1011,7 @@ static int xb360_transport_can_send_packet_now(uint8_t packet_type) {
     KIRQL oldIrql;
     int   canSend = 0;
 
-    if (!g_usb.ready || g_usb.removing) {
+    if (!g_usb.ready || g_usb.removing || g_transportError) {
         return 0;
     }
 
@@ -1093,7 +1232,7 @@ static VOID boot_grab_tick_passive(VOID) {
 
     /* Wait until the initial title switch settles (5s), or 12s if no switch occurred */
     if (g_bootGrabSwitched) {
-        if ((now - g_bootGrabStableTick) < 5000u) {
+        if ((now - g_bootGrabStableTick) < 8000u) {
             return;
         }
     } else {
@@ -1120,6 +1259,9 @@ static VOID boot_grab_tick_passive(VOID) {
 
 /* --- Public API --- */
 VOID BtUsb_RegisterDriver(VOID) {
+    g_transportError = FALSE;
+    g_ctrlCancelRequested = g_bulkCancelRequested = FALSE;
+    g_ctrlCancelIssued = g_bulkCancelIssued = FALSE;
     memset(&g_usb, 0, sizeof(g_usb));
     memset(&g_ds3, 0, sizeof(g_ds3));
     memset(&g_btDriver, 0, sizeof(g_btDriver));
@@ -1152,6 +1294,29 @@ const hci_transport_t* BtUsb_GetTransport(VOID) {
 
 BOOL BtUsb_IsDongleReady(VOID) {
     return g_usb.ready;
+}
+
+BOOL BtUsb_RecoverMotorolaBoot(VOID) {
+    if (g_motorolaBootResetDone || !g_usb.ready || g_usb.vid != 0x22B8u || g_usb.pid != 0x0850u ||
+        !BtUsb_IsTxIdle()) return FALSE;
+    g_motorolaBootResetDone = TRUE;
+    g_transportError = TRUE;
+    g_deviceResetNode = g_usb.device;
+    g_deviceResetGeneration = g_usb.attachGen;
+    g_deviceResetRequested = TRUE;
+    KeInsertQueueDpc(&g_txDpc, NULL, NULL);
+    return TRUE;
+}
+
+BOOL BtUsb_HasTransportError(VOID) {
+    return g_transportError;
+}
+
+BOOL BtUsb_IsTxIdle(VOID) {
+    KIRQL oldIrql = KfAcquireSpinLock(&g_txLock);
+    BOOL idle = !g_usb.ctrlBusy && !g_usb.bulkOutBusy;
+    KfReleaseSpinLock(&g_txLock, oldIrql);
+    return idle;
 }
 
 ULONG BtUsb_GetAttachGeneration(VOID) {
@@ -1200,16 +1365,7 @@ VOID BtUsb_PollPassive(VOID) {
 
     /* 1. Drain RX packets from CPU 2 into BTstack */
     while (budget-- > 0) {
-        hasPkt = FALSE;
-        oldIrql = KfAcquireSpinLock(&g_rxLock);
-        if (g_rxTail != g_rxHead) {
-            localPkt.type = g_rxQ[g_rxTail].type;
-            localPkt.len  = g_rxQ[g_rxTail].len;
-            memcpy(localPkt.data, g_rxQ[g_rxTail].data, localPkt.len);
-            g_rxTail = (g_rxTail + 1u) % BT_RX_QUEUE_CAP;
-            hasPkt = TRUE;
-        }
-        KfReleaseSpinLock(&g_rxLock, oldIrql);
+        hasPkt = rx_queue_pop(&localPkt);
 
         if (!hasPkt) {
             break;
@@ -1241,6 +1397,15 @@ VOID BtUsb_PollPassive(VOID) {
         g_btstackPacketHandler(localPkt.type, localPkt.data, localPkt.len);
     }
 
+    {
+        static ULONG reportedAclDrops, reportedEventDrops;
+        if (reportedAclDrops != g_rxDrops || reportedEventDrops != g_evtDrops) {
+            reportedAclDrops = g_rxDrops;
+            reportedEventDrops = g_evtDrops;
+            BtLog_Printf("USB RX OVERFLOW: ACL=%lu HCI=%lu (reinicio necessario)",
+                         (unsigned long)reportedAclDrops, (unsigned long)reportedEventDrops);
+        }
+    }
     /* 2. Notify BTstack of completed TX packets */
     sentCount = InterlockedExchange(&g_txSentEvents, 0);
     if (sentCount > 0) {
@@ -1263,10 +1428,10 @@ VOID BtUsb_PollPassive(VOID) {
             } else if ((now - ctrlBusySince) >= 1500u) {
                 ctrlBusySince = 0u;
                 oldIrql = KfAcquireSpinLock(&g_txLock);
-                g_usb.ctrlBusy = FALSE;
+                g_transportError = TRUE;
+                g_ctrlCancelRequested = TRUE;
                 KfReleaseSpinLock(&g_txLock, oldIrql);
-                BtLog_Printf("USB WATCHDOG: EP0 ctrlBusy recuperado tras cambio de titulo!");
-                g_btstackPacketHandler(HCI_EVENT_PACKET, (uint8_t*)pktSentEvent, sizeof(pktSentEvent));
+                BtLog_Printf("USB WATCHDOG: EP0 timeout; cancelamento solicitado (aguardando callback).");
                 KeInsertQueueDpc(&g_txDpc, NULL, NULL);
             }
         } else {
@@ -1281,10 +1446,10 @@ VOID BtUsb_PollPassive(VOID) {
             } else if ((now - bulkBusySince) >= 1500u) {
                 bulkBusySince = 0u;
                 oldIrql = KfAcquireSpinLock(&g_txLock);
-                g_usb.bulkOutBusy = FALSE;
+                g_transportError = TRUE;
+                g_bulkCancelRequested = TRUE;
                 KfReleaseSpinLock(&g_txLock, oldIrql);
-                BtLog_Printf("USB WATCHDOG: BulkOut recuperado tras cambio de titulo!");
-                g_btstackPacketHandler(HCI_EVENT_PACKET, (uint8_t*)pktSentEvent, sizeof(pktSentEvent));
+                BtLog_Printf("USB WATCHDOG: BulkOut timeout; cancelamento solicitado (aguardando callback).");
                 KeInsertQueueDpc(&g_txDpc, NULL, NULL);
             }
         } else {

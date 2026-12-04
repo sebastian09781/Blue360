@@ -1214,6 +1214,19 @@ void hid_host_deinit(void){
     (void) memset(&hid_host_handle_sdp_client_query_request, 0, sizeof(hid_host_handle_sdp_client_query_request));
 }
 
+/* Called only after HCI discarded all ACL/L2CAP connections. A HID object
+ * waiting for SDP can otherwise survive the reset and make Connect return 0x0c. */
+#ifdef __cplusplus
+extern "C"
+#endif
+void bt360_hid_host_reset_connections(void){
+    hid_host_connection_t * connection;
+    while ((connection = (hid_host_connection_t *)btstack_linked_list_pop(&hid_host_connections)) != NULL){
+        btstack_memory_hid_host_connection_free(connection);
+    }
+    hid_host_sdp_context_control_cid = 0;
+}
+
 void hid_host_register_packet_handler(btstack_packet_handler_t callback){
     hid_host_callback = callback;
 }

@@ -6,8 +6,12 @@
 #include "bt360_host.h"
 #include "hci_transport_xb360.h"
 #include "btstack_port_xb360.h"
+#include <string.h>
+#ifdef BT360_XSDK
+#include "worker_policy.h"
+#endif
 
-#define BT360_VERSION_STR "3.0.0-custom-offline"
+#define BT360_VERSION_STR "3.2.3"
 
 static volatile BOOL g_workerRunning    = FALSE;
 static volatile BOOL g_workerEventReady = FALSE;
@@ -24,6 +28,10 @@ static VOID BtWorkerThread(PVOID Param) {
     DWORD           lastLogFlushTick = 0;
     BOOL            wasStreaming     = FALSE;
     (void)Param;
+#ifdef BT360_XSDK
+    BT_WORKER_POLICY policy;
+    bt_worker_configure_current(&policy);
+#endif
 
     /* Auto-reset SynchronizationEvent (Type = 1) -> sub-0.2 ms event-driven wakeup from USB/MEC/IPC! */
     memset(g_workerWakeEvent, 0, sizeof(g_workerWakeEvent));
@@ -34,6 +42,13 @@ static VOID BtWorkerThread(PVOID Param) {
     waitFallback.QuadPart = -100000LL;
 
     BtLog_Init();
+#ifdef BT360_XSDK
+    BtLog_Printf("WORKER POLICY: affinity=0x%02lX->0x10 status=0x%08lX priority=%u->%u base=%u max=%u increment=%ld",
+                 (unsigned long)policy.previousAffinity, (unsigned long)policy.affinityStatus,
+                 (unsigned)policy.priorityBefore, (unsigned)policy.priorityAfter,
+                 (unsigned)policy.processBase, (unsigned)policy.systemMax,
+                 (long)policy.requestedIncrement);
+#endif
     BtLog_Printf("============================================================");
     BtLog_Printf("BT360 System Plugin v%s iniciado", BT360_VERSION_STR);
     if (XboxKrnlVersion != NULL) {
@@ -64,9 +79,15 @@ static VOID BtWorkerThread(PVOID Param) {
         DWORD now = GetTickCount();
         BOOL  streaming;
 
+        DWORD stageTick = GetTickCount();
         BtUsb_PollPassive();
+        BtLog_SlowStage("RX/eventos", stageTick);
+        stageTick = GetTickCount();
         BtPort_RunLoopTick();
+        BtLog_SlowStage("timers BTstack", stageTick);
+        stageTick = GetTickCount();
         BtHost_TickPassive();
+        BtLog_SlowStage("host", stageTick);
 
         /*
          * NEVER flush bt360.log to SATA HDD while actively streaming A2DP audio (avoids 300ms stalls!).
@@ -81,10 +102,21 @@ static VOID BtWorkerThread(PVOID Param) {
         }
         wasStreaming = streaming;
 
+        stageTick = GetTickCount();
         KeWaitForSingleObject(g_workerWakeEvent, 0u, 0u, FALSE, &waitFallback);
+        BtLog_SlowStage("espera do worker", stageTick);
     }
 }
 
+#ifdef BT360_XSDK
+/* xSDK creates the persistent system worker and supplies plugin_main as its
+ * body. Keep the fork's wake event, startup order and log unchanged. */
+void plugin_main(HANDLE module) {
+    (void)module;
+    g_workerRunning = TRUE;
+    BtWorkerThread(NULL);
+}
+#else
 BOOL APIENTRY DllMain(HANDLE hModule, DWORD dwReason, LPVOID lpReserved) {
     HANDLE   hThread = NULL;
     ULONG    tid     = 0;
@@ -123,3 +155,4 @@ BOOL APIENTRY DllMain(HANDLE hModule, DWORD dwReason, LPVOID lpReserved) {
 
     return TRUE;
 }
+#endif

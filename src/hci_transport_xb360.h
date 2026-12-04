@@ -18,6 +18,9 @@ const hci_transport_t* BtUsb_GetTransport(VOID);
 /* Query dongle attachment & hot-plug generation (polled by PASSIVE_LEVEL worker thread) */
 BOOL BtUsb_IsDongleReady(VOID);
 ULONG BtUsb_GetAttachGeneration(VOID);
+BOOL BtUsb_HasTransportError(VOID);
+BOOL BtUsb_RecoverMotorolaBoot(VOID);
+BOOL BtUsb_IsTxIdle(VOID);
 VOID BtUsb_GetDongleInfo(USHORT* vid, USHORT* pid, USHORT* rev, BYTE* epInt, BYTE* epBulkIn, BYTE* epBulkOut);
 
 /* Store local dongle BD_ADDR (big-endian standard display order) for DS3 USB pairing */

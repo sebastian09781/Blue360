@@ -18,6 +18,14 @@
 #include "classic/avrcp_target.h"
 #include "classic/btstack_sbc.h"
 #include <string.h>
+#ifdef BT360_XSDK
+#include "audio_fixed.h"
+typedef uint32_t BT_MEC_SAMPLE;
+#define MEC_DIAG(sample) bt_audio_sample_diag(sample)
+#else
+typedef float BT_MEC_SAMPLE;
+#define MEC_DIAG(sample) ((int)((sample) * 10000.0f))
+#endif
 
 /*
  * BT360 Bluetooth Audio A2DP Source + AVRCP Absolute Volume + SBC + Xbox 360 Kernel MEC PCM Capture
@@ -87,10 +95,10 @@ static volatile uint32_t g_pcmWriteIdx = 0;
 static volatile uint32_t g_pcmReadIdx  = 0;
 
 /* 128-byte aligned kernel MEC capture buffer (required by lvx128/stvx128 in XAudioCaptureRenderDriverFrame!) */
-__declspec(align(128)) static float g_mecFrame[BT_AUDIO_MEC_FLOATS];
+__declspec(align(128)) static BT_MEC_SAMPLE g_mecFrame[BT_AUDIO_MEC_FLOATS];
 
 /* One-time non-silent MEC sample snapshot for diagnostic verification (planar vs interleaved) */
-static float          g_mecDiagSnap[16];
+static BT_MEC_SAMPLE  g_mecDiagSnap[16];
 static volatile ULONG g_mecDiagState = 0; /* 0=armed, 1=captured, 2=logged */
 
 /* Kernel MEC function pointers & handle */
@@ -466,6 +474,7 @@ static VOID synth_mix(int16_t* dst, uint16_t numFrames, uint32_t gainQ15) {
 
 /* --- Kernel MEC Audio Capture Callback (runs on XAudio Render Driver thread: ZERO CRT, ZERO locks!) --- */
 /* Soft-knee rational limiter above 0.85f: exact unity gain below -1.4 dBFS, smooth asymptote to +-1.0 (zero harsh clipping!) */
+#ifndef BT360_XSDK
 static __inline int16_t float_to_pcm16(float x) {
     int32_t v;
     if (x > 0.85f) {
@@ -480,6 +489,7 @@ static __inline int16_t float_to_pcm16(float x) {
     if (v < -32768) v = -32768;
     return (int16_t)v;
 }
+#endif
 
 /* Slot where the render driver keeps the frame it is mixing (found by find_mix_frame_slot) */
 static PVOID* volatile g_mixFrameSlot  = NULL;
@@ -528,6 +538,14 @@ static VOID MecAudioCallback(PVOID pContext) {
 
     /* One-time diagnostic snapshot of first non-silent MEC frame (zero overhead after first capture) */
     if (g_mecDiagState == 0u) {
+#ifdef BT360_XSDK
+        uint32_t peak = 0u;
+        for (i = 0; i < 64u; i++) {
+            uint32_t v = g_mecFrame[i] & 0x7fffffffu;
+            if (v < 0x7f800000u && v > peak) peak = v;
+        }
+        if (peak > 0x3c23d70au) { /* binary32 0.01 */
+#else
         float peak = 0.0f;
         for (i = 0; i < 64u; i++) {
             float v = g_mecFrame[i];
@@ -535,6 +553,7 @@ static VOID MecAudioCallback(PVOID pContext) {
             if (v > peak) peak = v;
         }
         if (peak > 0.01f) {
+#endif
             for (i = 0; i < 8u; i++) {
                 g_mecDiagSnap[i]      = g_mecFrame[i];
                 g_mecDiagSnap[8u + i] = g_mecFrame[BT_AUDIO_MEC_SAMPLES + i];
@@ -546,6 +565,20 @@ static VOID MecAudioCallback(PVOID pContext) {
 
     /* Downmix Xbox 360 6-channel planar (FL, FR, C, LFE, BL, BR) -> interleaved stereo int16_t (ITU-R BS.775-3 unity + soft limiter) */
     for (i = 0; i < BT_AUDIO_MEC_SAMPLES; i++) {
+#ifdef BT360_XSDK
+        int32_t fl = bt_audio_sample_q20(g_mecFrame[0u * BT_AUDIO_MEC_SAMPLES + i]);
+        int32_t fr = bt_audio_sample_q20(g_mecFrame[1u * BT_AUDIO_MEC_SAMPLES + i]);
+        int32_t c = bt_audio_sample_q20(g_mecFrame[2u * BT_AUDIO_MEC_SAMPLES + i]);
+        int32_t lfe = bt_audio_sample_q20(g_mecFrame[3u * BT_AUDIO_MEC_SAMPLES + i]);
+        int32_t bl = bt_audio_sample_q20(g_mecFrame[4u * BT_AUDIO_MEC_SAMPLES + i]);
+        int32_t br = bt_audio_sample_q20(g_mecFrame[5u * BT_AUDIO_MEC_SAMPLES + i]);
+        int32_t center = (int32_t)(((int64_t)c * 741448) / (1 << 20));
+        int32_t l = fl + center + lfe / 4 + (int32_t)(((int64_t)bl * 681574) / (1 << 20));
+        int32_t r = fr + center + lfe / 4 + (int32_t)(((int64_t)br * 681574) / (1 << 20));
+        uint32_t slot = (wIdx + i) & BT_AUDIO_PCM_RING_MASK;
+        g_pcmRing[slot * 2u] = bt_audio_q20_pcm16(l);
+        g_pcmRing[slot * 2u + 1u] = bt_audio_q20_pcm16(r);
+#else
         float fl  = g_mecFrame[0u * BT_AUDIO_MEC_SAMPLES + i];
         float fr  = g_mecFrame[1u * BT_AUDIO_MEC_SAMPLES + i];
         float c   = g_mecFrame[2u * BT_AUDIO_MEC_SAMPLES + i];
@@ -559,6 +592,7 @@ static VOID MecAudioCallback(PVOID pContext) {
         uint32_t slot = (wIdx + i) & BT_AUDIO_PCM_RING_MASK;
         g_pcmRing[slot * 2u]      = float_to_pcm16(l);
         g_pcmRing[slot * 2u + 1u] = float_to_pcm16(r);
+#endif
     }
 
     /* Xenon PPC weakly-ordered memory barrier: ensure all PCM writes land before advancing write index */
@@ -1496,11 +1530,11 @@ VOID BtAudio_TickPassive(VOID) {
         g_mecDiagState = 2u;
         __lwsync();
         BtLog_Printf("AUDIO MEC DIAG: f[0..5]=(%d,%d,%d,%d,%d,%d) f[256..259]=(%d,%d,%d,%d) (x10000)",
-                     (int)(g_mecDiagSnap[0] * 10000.0f), (int)(g_mecDiagSnap[1] * 10000.0f),
-                     (int)(g_mecDiagSnap[2] * 10000.0f), (int)(g_mecDiagSnap[3] * 10000.0f),
-                     (int)(g_mecDiagSnap[4] * 10000.0f), (int)(g_mecDiagSnap[5] * 10000.0f),
-                     (int)(g_mecDiagSnap[8] * 10000.0f), (int)(g_mecDiagSnap[9] * 10000.0f),
-                     (int)(g_mecDiagSnap[10] * 10000.0f), (int)(g_mecDiagSnap[11] * 10000.0f));
+                     MEC_DIAG(g_mecDiagSnap[0]), MEC_DIAG(g_mecDiagSnap[1]),
+                     MEC_DIAG(g_mecDiagSnap[2]), MEC_DIAG(g_mecDiagSnap[3]),
+                     MEC_DIAG(g_mecDiagSnap[4]), MEC_DIAG(g_mecDiagSnap[5]),
+                     MEC_DIAG(g_mecDiagSnap[8]), MEC_DIAG(g_mecDiagSnap[9]),
+                     MEC_DIAG(g_mecDiagSnap[10]), MEC_DIAG(g_mecDiagSnap[11]));
     }
 
     samplesPerPacket = (uint32_t)g_numAudioFrames * (uint32_t)calc_frames_per_packet();

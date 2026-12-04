@@ -2,6 +2,7 @@
 #include "bt360_log.h"
 #include "krnl_usbd.h"
 #include "btstack_run_loop_base.h"
+#include "btstack_util.h"
 #include <stdarg.h>
 #include <string.h>
 
@@ -69,6 +70,20 @@ VOID BtPort_RunLoopTick(VOID) {
  * 3. BTstack Log Dump -> kernel-safe BtLog_Printf (ZERO libcmt printf!)
  * ============================================================================ */
 static void xb360_dump_packet(uint8_t packet_type, uint8_t in, uint8_t* packet, uint16_t len) {
+    static unsigned diagnosticCount = 0;
+    if (diagnosticCount < 96u && packet != NULL) {
+        if (!in && packet_type == HCI_COMMAND_DATA_PACKET && len >= 3u) {
+            diagnosticCount++;
+            BtLog_Printf("HCI TRACE TX: op=0x%04X len=%u", (unsigned)little_endian_read_16(packet, 0), (unsigned)len);
+        } else if (in && packet_type == HCI_EVENT_PACKET && len >= 2u &&
+                   (packet[0] == 0x0eu || packet[0] == 0x0fu)) {
+            diagnosticCount++;
+            BtLog_Printf("HCI TRACE RX: evt=0x%02X len=%u [%02X %02X %02X %02X %02X %02X]",
+                         (unsigned)packet[0], (unsigned)len, (unsigned)packet[0], (unsigned)packet[1],
+                         (unsigned)(len > 2 ? packet[2] : 0), (unsigned)(len > 3 ? packet[3] : 0),
+                         (unsigned)(len > 4 ? packet[4] : 0), (unsigned)(len > 5 ? packet[5] : 0));
+        }
+    }
     (void)packet_type;
     (void)in;
     (void)packet;

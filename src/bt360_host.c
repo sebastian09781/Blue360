@@ -64,11 +64,16 @@ typedef struct _BT_ACTIVE_PAD {
     DWORD            switchInitTick;
     BOOL             initReportSent;
     BOOL             descriptorReady;
+    DWORD            setupTick;
     BOOL             ds3LedSent;
     BOOL             firstReportLogged;
     BOOL             rumblePending;   /* last rumble not accepted by the stack yet: resend next tick */
     uint8_t          rumbleL, rumbleR;
     uint8_t          rumbleBuf[8];    /* BLE write is async and keeps a pointer: per-pad buffer */
+    BOOL             disconnecting;
+    BOOL             classicBondRequested;
+    BOOL             classicBondPending;
+    BOOL             classicMasterRequested;
     char             name[BT360_IPC_NAME_LEN];
 } BT_ACTIVE_PAD;
 
@@ -80,12 +85,14 @@ typedef enum _BT_IPC_CMD_TYPE {
     IPC_CMD_DISCONNECT,
     IPC_CMD_FORGET,
     IPC_CMD_CONNECT_AUDIO,
-    IPC_CMD_DISCONNECT_AUDIO
+    IPC_CMD_DISCONNECT_AUDIO,
+    IPC_CMD_POWER_OFF
 } BT_IPC_CMD_TYPE;
 
 typedef struct _BT_IPC_CMD {
     BT_IPC_CMD_TYPE type;
     DWORD           arg;
+    BOOL            recoveryTried;
     uint8_t         addrType;
     uint8_t         bdAddr[6];
 } BT_IPC_CMD;
@@ -146,6 +153,8 @@ static DWORD         g_bleBgScanNextTick   = 0;
 static BOOL          g_bleConnecting       = FALSE;
 static DWORD         g_bleConnectStartTick = 0;
 static BOOL          g_pendingHciSoftReset = FALSE;
+static unsigned      g_hciRecoveryCount   = 0;
+static BOOL          g_hciRecoveryFailed  = FALSE;
 static DWORD         g_a2dpVolume          = 80u;
 static BT_FAILED_DEV g_failedDevs[BT_FAIL_COOLDOWN_MAX];
 static BT_RNR_ITEM   g_rnrQueue[8];
@@ -183,6 +192,27 @@ typedef struct _BT_PAIRED_FILE {
 } BT_PAIRED_FILE;
 #pragma pack(pop)
 
+typedef struct {
+    uint8_t addr[6];
+    uint16_t len;
+    uint8_t data[1024];
+} BT_DESC_CACHE;
+static BT_DESC_CACHE g_descCache[BT_PAIRED_MAX];
+static unsigned g_descCacheNext;
+static BOOL g_classicBlocked[BT_PAIRED_MAX];
+static DWORD g_classicRetryTick;
+static DWORD g_classicIncomingUntil;
+static unsigned g_classicRetryIndex;
+static DWORD g_classicRetryAfter[BT_PAIRED_MAX];
+static uint8_t g_classicFailures[BT_PAIRED_MAX];
+static BOOL g_setupTimedOut;
+static struct {
+    BOOL valid;
+    uint8_t addr[6];
+    uint8_t addrType;
+    BT360_PAD_TYPE type;
+    char name[BT360_IPC_NAME_LEN];
+} g_connectRequest;
 static BT_PAIRED_FILE g_pairedFile;
 static BOOL           g_pairedLoaded          = FALSE;
 static BOOL           g_audioManualDisconnect = FALSE;
@@ -334,6 +364,7 @@ static VOID paired_db_upsert(const uint8_t addr[6], uint8_t addrType, uint8_t de
         BT_PAIRED_ENTRY* e = &g_pairedFile.entries[slot];
         if (!e->inUse || memcmp(e->bdAddr, addr, 6u) != 0) {
             memset(e, 0, sizeof(*e));
+            g_classicBlocked[slot] = FALSE;
             e->inUse = 1u;
             memcpy(e->bdAddr, addr, 6u);
             changed = TRUE;
@@ -438,7 +469,12 @@ static VOID mark_addr_failed(const uint8_t addr[6]) {
 }
 
 /* Forward declarations */
+extern int bt360_hci_classic_busy(void);
+extern void bt360_hci_watchdog_reset(void);
+extern void bt360_hid_host_reset_connections(void);
 extern int bt360_hci_watchdog_tick(uint32_t now_ms);
+extern void bt360_hci_abort_transport(void);
+extern void bt360_hci_set_legacy_usb(int enabled);
 extern uint8_t bt360_get_le_whitelist_capacity(void);
 static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size);
 static void sm_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size);
@@ -461,6 +497,50 @@ static int str_contains_ci_local(const char* haystack, const char* needle) {
         if (!needle[j]) return 1;
     }
     return 0;
+}
+
+static VOID request_t4_bond(BT_ACTIVE_PAD* pad) {
+    /* LEVEL_0 remains necessary for DS3 and the working Nova path. A HID
+       connection alone never asked this T4 firmware to remember the host. */
+    if (pad == NULL || !pad->inUse || pad->isBle || pad->disconnecting ||
+        pad->xinputSlot < 0 || pad->conHandle == HCI_CON_HANDLE_INVALID ||
+        pad->classicBondRequested || !str_contains_ci_local(pad->name, "gamesir-t4pro")) return;
+    pad->classicBondRequested = TRUE;
+    if (gap_security_level(pad->conHandle) >= LEVEL_2) return;
+    pad->classicBondPending = TRUE; /* Before API call: completion may be synchronous. */
+    BtLog_Printf("CLASSIC BOND: T4 handle=0x%04X solicitando autenticacao/encriptacao LEVEL_2.",
+                 (unsigned)pad->conHandle);
+    gap_request_security_level(pad->conHandle, LEVEL_2);
+}
+
+static VOID pump_motorola_dual_link(VOID) {
+    ULONG i, count = 0;
+    USHORT vid = 0, pid = 0;
+    if (!g_btstackWorking || bt360_hci_classic_busy()) return;
+    for (i = 0; i < BT360_MAX_VIRTUAL_PADS; i++) {
+        BT_ACTIVE_PAD* pad = &g_activePads[i];
+        if (!pad->inUse || pad->isBle || pad->disconnecting || pad->xinputSlot < 0 ||
+            !pad->descriptorReady || pad->conHandle == HCI_CON_HANDLE_INVALID) continue;
+        if (pad->classicBondPending) return;
+        count++;
+    }
+    if (count < 2u) return; /* Leave the user-confirmed single-pad Nova path intact. */
+    BtUsb_GetDongleInfo(&vid, &pid, NULL, NULL, NULL, NULL);
+    if (vid != 0x22B8u || pid != 0x0850u) return;
+    for (i = 0; i < BT360_MAX_VIRTUAL_PADS; i++) {
+        BT_ACTIVE_PAD* pad = &g_activePads[i];
+        if (!pad->inUse || pad->isBle || pad->disconnecting || pad->xinputSlot < 0 ||
+            !pad->descriptorReady || pad->conHandle == HCI_CON_HANDLE_INVALID ||
+            pad->classicMasterRequested || gap_get_role(pad->conHandle) != HCI_ROLE_SLAVE) continue;
+        /* Two links should share the dongle's piconet instead of time-sharing
+           master/slave piconets. Request once, inspect the actual Role Change.
+           Failure must never reset the dongle or discard a working input link. */
+        uint8_t status;
+        pad->classicMasterRequested = TRUE;
+        status = gap_request_role(pad->bdAddr, HCI_ROLE_MASTER);
+        BtLog_Printf("CLASSIC MULTIPAD: handle=0x%04X slave -> pedido master status=0x%02X (aguarda Role Change).",
+                     (unsigned)pad->conHandle, (unsigned)status);
+    }
 }
 
 static BOOL is_gamepad_name(const char* name) {
@@ -614,6 +694,7 @@ static BT_ACTIVE_PAD* alloc_active_pad(void) {
         if (!g_activePads[i].inUse) {
             memset(&g_activePads[i], 0, sizeof(g_activePads[i]));
             g_activePads[i].inUse       = TRUE;
+            g_activePads[i].setupTick   = GetTickCount();
             g_activePads[i].conHandle   = HCI_CON_HANDLE_INVALID;
             g_activePads[i].xinputSlot  = -1;
             g_activePads[i].userIndex   = 0xFFu;
@@ -708,6 +789,7 @@ static VOID stop_ble_bg_scan(VOID) {
 
 static BOOL has_unconnected_paired_ble_pad(VOID) {
     ULONG i;
+    if (!hci_le_supported()) return FALSE;
     if (!g_pairedLoaded) return FALSE;
     for (i = 0; i < BT_PAIRED_MAX; i++) {
         const BT_PAIRED_ENTRY* pe = &g_pairedFile.entries[i];
@@ -728,6 +810,7 @@ static VOID host_stop_scan_internal(VOID) {
     }
     g_scanning          = FALSE;
     g_autoConnectOnScan = FALSE;
+    memset(g_rnrQueue, 0, sizeof(g_rnrQueue));
     if (g_btstackWorking) {
         if (g_scanPhase == SCAN_PHASE_BLE) {
             gap_stop_scan();
@@ -757,7 +840,87 @@ static BOOL ble_diag_should_log(const uint8_t addr[6]) {
     return FALSE;
 }
 
+/* Descriptor ownership survives BTstack freeing/reusing HID CIDs. */
+static const uint8_t* classic_descriptor(BT_ACTIVE_PAD* pad, uint16_t* len, BOOL remember) {
+    const uint8_t* desc = hid_descriptor_storage_get_descriptor_data(pad->hidCid);
+    unsigned i;
+    *len = hid_descriptor_storage_get_descriptor_len(pad->hidCid);
+    if (desc && *len) {
+        if (remember && *len <= sizeof(g_descCache[0].data)) {
+            BT_DESC_CACHE* cached = NULL;
+            for (i = 0; i < BT_PAIRED_MAX; i++)
+                if (g_descCache[i].len && memcmp(g_descCache[i].addr, pad->bdAddr, 6) == 0) cached = &g_descCache[i];
+            if (!cached) cached = &g_descCache[g_descCacheNext++ % BT_PAIRED_MAX];
+            memcpy(cached->addr, pad->bdAddr, 6);
+            memcpy(cached->data, desc, *len);
+            cached->len = *len;
+        }
+        return desc;
+    }
+    for (i = 0; i < BT_PAIRED_MAX; i++) {
+        if (g_descCache[i].len && memcmp(g_descCache[i].addr, pad->bdAddr, 6) == 0) {
+            *len = g_descCache[i].len;
+            return g_descCache[i].data;
+        }
+    }
+    return BtHid_KnownDescriptor(pad->name, len);
+}
+
+static BOOL classic_setup_busy(void) {
+    ULONG i;
+    DWORD now = GetTickCount();
+    BOOL busy = FALSE;
+    /* Derived from live attempts, never a latch carried into the next HCI init. */
+    g_setupTimedOut = FALSE;
+    for (i = 0; i < BT360_MAX_VIRTUAL_PADS; i++) {
+        BT_ACTIVE_PAD* pad = &g_activePads[i];
+        if (!pad->inUse || pad->isBle || (pad->descriptorReady && !pad->disconnecting)) continue;
+        if ((DWORD)(now - pad->setupTick) >= 30000u) g_setupTimedOut = TRUE;
+        busy = TRUE;
+    }
+    return busy;
+}
+
+static VOID classic_retry_failed(const uint8_t addr[6]) {
+    const BT_PAIRED_ENTRY* pe = paired_db_find(addr);
+    if (pe != NULL) {
+        unsigned idx = (unsigned)(pe - g_pairedFile.entries);
+        DWORD delay = 8000u << g_classicFailures[idx];
+        if (delay > 60000u) delay = 60000u;
+        if (g_classicFailures[idx] < 3u) g_classicFailures[idx]++;
+        g_classicRetryAfter[idx] = GetTickCount() + delay;
+    }
+}
+
+static VOID disconnect_pad(BT_ACTIVE_PAD* pad) {
+    if (pad == NULL) return;
+    pad->disconnecting = TRUE;
+    pad->descriptorReady = FALSE;
+    pad->setupTick = GetTickCount();
+    if (pad->xinputSlot >= 0) {
+        BtXInput_DetachSlot(pad->xinputSlot);
+        pad->xinputSlot = -1;
+    }
+    if (pad->conHandle != HCI_CON_HANDLE_INVALID) {
+        /* Close the whole ACL. Closing HID alone can leave SDP and old CIDs alive. */
+        gap_disconnect(pad->conHandle);
+    } else if (pad->isBle) {
+        gap_connect_cancel();
+        g_bleConnecting = FALSE;
+        free_active_pad(pad);
+    } else if (pad->hidCid) {
+        hid_host_disconnect(pad->hidCid);
+    } else {
+        free_active_pad(pad);
+    }
+}
+
 static VOID host_start_scan_internal(DWORD durationSec, BOOL autoConnect) {
+    if (classic_setup_busy() || g_connectRequest.valid || bt360_hci_classic_busy()) {
+        /* IPC scan stays queued; internal quick-scan waits until setup ends. */
+        BtLog_Printf("SCAN: aguardando fim da conexao Classic.");
+        return;
+    }
     if (!g_btstackWorking) {
         BtLog_Printf("BT360: No se puede escanear (BTstack aun no listo).");
         return;
@@ -773,7 +936,7 @@ static VOID host_start_scan_internal(DWORD durationSec, BOOL autoConnect) {
 
     /* Clear any stuck BLE connect & failure cooldowns so disconnected/retried controllers always appear! */
     stop_ble_bg_scan();
-    gap_connect_cancel();
+    if (hci_le_supported()) gap_connect_cancel();
     g_bleConnecting = FALSE;
     {
         ULONG k;
@@ -799,20 +962,22 @@ static VOID host_start_scan_internal(DWORD durationSec, BOOL autoConnect) {
 
     /* Pause local discoverable scan so CSR8510 runs fast 5.1s Classic GIAC -> 5s BLE alternating phases! */
     gap_discoverable_control(0);
-    gap_stop_scan();
+    if (hci_le_supported()) gap_stop_scan();
     gap_inquiry_set_lap(0x9E8B33u);
     gap_inquiry_start(4u); /* ~5.12 s Classic GIAC -> then 5 s BLE so BOTH audio & Xbox BLE appear fast! */
 
-    BtLog_Printf("BT360: Escaneo rapido Classic(5s) + BLE(5s) iniciado (%lu s, autoConnect=%d).",
+    BtLog_Printf("BT360: Escaneo %s iniciado (%lu s, autoConnect=%d).",
+                 hci_le_supported() ? "Classic + BLE" : "Classic somente (sem BLE)",
                  (unsigned long)durationSec, (int)autoConnect);
     BtLang_Notify(BL_SCANNING);
 }
 
-static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType, const char* name, BT360_PAD_TYPE padType) {
+static VOID host_connect_device_now(const uint8_t addr[6], uint8_t addrType, const char* name, BT360_PAD_TYPE padType) {
     BT_ACTIVE_PAD* pad;
     uint8_t        st;
 
-    if (!g_btstackWorking || find_pad_by_addr(addr) != NULL) {
+    if (!g_btstackWorking || find_pad_by_addr(addr) != NULL ||
+        (addrType != BT360_ADDR_CLASSIC && !hci_le_supported())) {
         return;
     }
 
@@ -863,6 +1028,53 @@ static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType
             g_bleBgScanNextTick = GetTickCount() + 3000u;
             free_active_pad(pad);
         }
+    }
+}
+
+static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType, const char* name, BT360_PAD_TYPE type) {
+    if (find_pad_by_addr(addr) || g_connectRequest.valid) return;
+    host_stop_scan_internal();
+    g_connectRequest.valid = TRUE;
+    memcpy(g_connectRequest.addr, addr, 6);
+    g_connectRequest.addrType = addrType;
+    g_connectRequest.type = type;
+    memset(g_connectRequest.name, 0, sizeof(g_connectRequest.name));
+    if (name) {
+        size_t len = strlen(name);
+        if (len >= sizeof(g_connectRequest.name)) len = sizeof(g_connectRequest.name) - 1u;
+        memcpy(g_connectRequest.name, name, len);
+    }
+}
+
+static VOID pump_classic_reconnect(void) {
+    DWORD now = GetTickCount();
+    unsigned attempt;
+    if ((g_classicIncomingUntil && (int32_t)(now - g_classicIncomingUntil) < 0) ||
+        !g_btstackWorking || g_scanning || g_bleConnecting || classic_setup_busy() ||
+        bt360_hci_classic_busy() || !sdp_client_ready() ||
+        BtAudio_GetState() == BT360_AUDIO_STATE_CONNECTING ||
+        BtAudio_GetState() == BT360_AUDIO_STATE_CONNECTED) return;
+    if (g_connectRequest.valid) {
+        g_connectRequest.valid = FALSE;
+        host_connect_device_now(g_connectRequest.addr, g_connectRequest.addrType,
+                                g_connectRequest.name, g_connectRequest.type);
+        g_classicRetryTick = now + 8000u;
+        return;
+    }
+    /* Manual commands take priority, and at most one paired pad is paged at a time. */
+    if (g_ipcHead != g_ipcTail || (int32_t)(now - g_classicRetryTick) < 0) return;
+    g_classicRetryTick = now + (BtHost_HasConnectedClassicBtPad() ? 30000u : 8000u);
+    for (attempt = 0; attempt < BT_PAIRED_MAX; attempt++) {
+        unsigned idx = (g_classicRetryIndex + attempt) % BT_PAIRED_MAX;
+        const BT_PAIRED_ENTRY* pe = &g_pairedFile.entries[idx];
+        if (!pe->inUse || pe->addrType != BT360_ADDR_CLASSIC ||
+            pe->deviceClass != BT360_DEV_CLASS_GAMEPAD || g_classicBlocked[idx] ||
+            find_pad_by_addr(pe->bdAddr)) continue;
+        if (g_classicRetryAfter[idx] && (int32_t)(now - g_classicRetryAfter[idx]) < 0) continue;
+        g_classicRetryIndex = (idx + 1u) % BT_PAIRED_MAX;
+        BtLog_Printf("AUTO CLASSIC: tentativa serializada para '%s'", pe->name);
+        host_connect_device_now(pe->bdAddr, pe->addrType, pe->name, (BT360_PAD_TYPE)pe->padType);
+        return;
     }
 }
 
@@ -921,6 +1133,10 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
             BtLog_Printf("HID: Conexion entrante de %02X:%02X:%02X:%02X:%02X:%02X (cid=%u)",
                          addr[0], addr[1], addr[2], addr[3], addr[4], addr[5], (unsigned)cid);
             pad = find_pad_by_addr(addr);
+            if (pad != NULL && pad->disconnecting) {
+                hid_host_decline_connection(cid);
+                break;
+            }
             if (pad == NULL) {
                 pad = alloc_active_pad();
                 if (pad != NULL) {
@@ -964,6 +1180,7 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                 BtLog_Printf("HID: Conexion cid=%u fallo status=0x%02X", (unsigned)cid, (unsigned)status);
                 if (pad != NULL) {
                     mark_addr_failed(pad->bdAddr);
+                    classic_retry_failed(pad->bdAddr);
                     free_active_pad(pad);
                 }
                 if (g_resumeScanOnFail && !g_scanning && g_btstackWorking) {
@@ -986,6 +1203,11 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
 
             if (pad != NULL) {
                 /* DualShock 4 never uses BLE HOGP; auto-upgrade misclassified paired Xbox BLE pads */
+                pad->conHandle = hid_subevent_connection_opened_get_con_handle(packet);
+                if (pad->disconnecting) {
+                    gap_disconnect(pad->conHandle);
+                    break;
+                }
                 if (pad->isBle && (pad->padType == BT_PAD_DS4 || pad->padType == BT_PAD_GENERIC_HID || pad->padType == BT_PAD_UNKNOWN)) {
                     pad->padType = BT_PAD_XBOX_BLE;
                 }
@@ -1006,6 +1228,10 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                 }
                 paired_db_upsert(pad->bdAddr, BT360_ADDR_CLASSIC, BT360_DEV_CLASS_GAMEPAD,
                                  (uint8_t)pad->padType, pad->name);
+                BtLog_Printf("CLASSIC LINK: handle=0x%04X role=%u security=%u '%s'",
+                             (unsigned)pad->conHandle, (unsigned)gap_get_role(pad->conHandle),
+                             (unsigned)gap_security_level(pad->conHandle), pad->name);
+                request_t4_bond(pad);
             }
             break;
         }
@@ -1017,8 +1243,9 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
             cid = hid_subevent_descriptor_available_get_hid_cid(packet);
             pad = find_pad_by_cid(cid, FALSE);
             if (pad != NULL) {
-                desc    = hid_descriptor_storage_get_descriptor_data(cid);
-                descLen = hid_descriptor_storage_get_descriptor_len(cid);
+                desc = classic_descriptor(pad, &descLen, TRUE);
+                if (hid_descriptor_storage_get_descriptor_len(cid) == 0 && descLen)
+                    BtLog_Printf("HID: SDP sem descritor; restaurado perfil de '%s' (%u bytes)", pad->name, (unsigned)descLen);
 
                 /* Exact 148-byte DualShock 3 / SIXAXIS HID descriptor fingerprint */
                 if (pad->padType == BT_PAD_GENERIC_HID && desc != NULL && descLen == 148u &&
@@ -1109,6 +1336,7 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                              (unsigned)cid, BtHid_PadTypeName(padType));
                 free_active_pad(pad);
                 notify_pad_disconnected(padType, padName);
+                if (g_btstackWorking) gap_connectable_control(1);
             }
             break;
         }
@@ -1122,8 +1350,8 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
             if (pad != NULL && pad->xinputSlot >= 0 && report != NULL && reportLen > 0) {
                 XINPUT_GAMEPAD gp;
                 BOOL           guide = FALSE;
-                const uint8_t* desc    = hid_descriptor_storage_get_descriptor_data(cid);
-                uint16_t       descLen = hid_descriptor_storage_get_descriptor_len(cid);
+                uint16_t descLen;
+                const uint8_t* desc = classic_descriptor(pad, &descLen, FALSE);
 
                 /* BTstack hid_host prepends 0xA1 (HID DATA | INPUT) header byte on Classic reports! */
                 if (report[0] == 0xA1u && reportLen > 1u) {
@@ -1135,7 +1363,7 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                 if (pad->padType == BT_PAD_GENERIC_HID) {
                     if (report[0] == 0x31u && reportLen >= 70u)      pad->padType = BT_PAD_DUALSENSE;
                     else if (report[0] == 0x11u && reportLen >= 70u) pad->padType = BT_PAD_DS4;
-                    else if (report[0] == 0x01u && reportLen == 10u) {
+                    else if (descLen == 0 && report[0] == 0x01u && reportLen == 10u) {
                         pad->padType = BT_PAD_DS4;
                         send_classic_pad_init(pad);
                     }
@@ -1420,6 +1648,10 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             uint8_t state = btstack_event_state_get_state(packet);
             if (state == HCI_STATE_WORKING) {
                 g_btstackWorking = TRUE;
+                g_classicRetryTick = GetTickCount() + 6000u;
+                g_setupTimedOut = FALSE;
+                g_hciRecoveryFailed = FALSE;
+                BtLog_Printf("BT360 COMPAT: Classic=%u BLE=%u", (unsigned)hci_classic_supported(), (unsigned)hci_le_supported());
                 gap_local_bd_addr(g_localBdAddr);
                 g_localBdValid = TRUE;
                 BtUsb_SetLocalBdAddr(g_localBdAddr);
@@ -1454,11 +1686,16 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                 }
             } else if (state == HCI_STATE_OFF) {
                 g_btstackWorking   = FALSE;
+                g_setupTimedOut = FALSE;
+                g_classicIncomingUntil = 0;
+                bt360_hci_watchdog_reset();
+                g_connectRequest.valid = FALSE;
                 g_bleBgScanActive  = FALSE;
                 g_bleConnecting    = FALSE;
                 /* A query in flight never completes once the controller is off: SDP would stay busy forever
                  * and block every queued audio switch (BtAudio waits for sdp_client_ready()). */
                 sdp_client_deinit();
+                bt360_hid_host_reset_connections();
                 if (g_pendingHciSoftReset) {
                     g_pendingHciSoftReset = FALSE;
                     g_btstackPoweredOn    = TRUE;
@@ -1534,6 +1771,15 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
         case GAP_EVENT_INQUIRY_COMPLETE: {
             if (g_scanning && g_btstackWorking && g_scanPhase != SCAN_PHASE_BLE) {
                 DWORD now = GetTickCount();
+                if (!hci_le_supported()) {
+                    pump_next_rnr();
+                    if ((int32_t)(g_scanEndTick - now) > 1500) {
+                        g_scanPhase = SCAN_PHASE_GIAC;
+                        g_scanPhaseEndTick = now + 6500u;
+                        gap_inquiry_start(4u);
+                    }
+                    break;
+                }
                 if ((int32_t)(g_scanEndTick - now) > 1500) {
                     g_scanPhase        = SCAN_PHASE_BLE;
                     g_scanPhaseEndTick = now + 5000u;
@@ -1708,8 +1954,50 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             break;
         }
 
+        case GAP_EVENT_SECURITY_LEVEL: {
+            hci_con_handle_t handle;
+            ULONG i;
+            if (size < 6u) break;
+            handle = gap_event_security_level_get_handle(packet);
+            for (i = 0; i < BT360_MAX_VIRTUAL_PADS; i++) {
+                if (g_activePads[i].inUse && !g_activePads[i].isBle && g_activePads[i].conHandle == handle)
+                    g_activePads[i].classicBondPending = FALSE;
+            }
+            BtLog_Printf("CLASSIC SECURITY: handle=0x%04X level=%u status=0x%02X",
+                         (unsigned)handle, (unsigned)gap_event_security_level_get_security_level(packet),
+                         (unsigned)gap_event_security_level_get_status(packet));
+            break;
+        }
+
+        case GAP_EVENT_PAIRING_COMPLETE: {
+            if (size < 11u) break;
+            BtLog_Printf("CLASSIC PAIRING: handle=0x%04X status=0x%02X",
+                         (unsigned)gap_event_pairing_complete_get_con_handle(packet),
+                         (unsigned)gap_event_pairing_complete_get_status(packet));
+            break;
+        }
+
+        case HCI_EVENT_ROLE_CHANGE: {
+            bd_addr_t addr;
+            if (size < 10u) break;
+            hci_event_role_change_get_bd_addr(packet, addr);
+            BtLog_Printf("CLASSIC ROLE: %02X:%02X:%02X:%02X:%02X:%02X role=%u status=0x%02X (0=master,1=slave)",
+                         addr[0], addr[1], addr[2], addr[3], addr[4], addr[5],
+                         (unsigned)hci_event_role_change_get_role(packet), (unsigned)hci_event_role_change_get_status(packet));
+            break;
+        }
+
+        case HCI_EVENT_MODE_CHANGE: {
+            if (size < 8u) break;
+            BtLog_Printf("CLASSIC MODE: handle=0x%04X mode=%u interval=%u status=0x%02X (0=active,2=sniff)",
+                         (unsigned)hci_event_mode_change_get_handle(packet), (unsigned)hci_event_mode_change_get_mode(packet),
+                         (unsigned)hci_event_mode_change_get_interval(packet), (unsigned)hci_event_mode_change_get_status(packet));
+            break;
+        }
+
         case HCI_EVENT_CONNECTION_REQUEST: {
             bd_addr_t addr;
+            g_classicIncomingUntil = GetTickCount() + 3000u;
             const BT_PAIRED_ENTRY* pe;
             reverse_bd_addr(&packet[2], addr);
             pe = paired_db_find(addr);
@@ -1729,7 +2017,10 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             bd_addr_t addr;
             hci_event_connection_complete_get_bd_addr(packet, addr);
             if (status == ERROR_CODE_SUCCESS) {
+                g_classicIncomingUntil = GetTickCount() + 2000u;
                 const BT_PAIRED_ENTRY* pe = paired_db_find(addr);
+                BT_ACTIVE_PAD* classicPad = find_pad_by_addr(addr);
+                if (classicPad != NULL && !classicPad->isBle) classicPad->conHandle = handle;
                 if (pe != NULL && pe->deviceClass == BT360_DEV_CLASS_AUDIO) {
                     memcpy(g_lastIncomingAudioAddr, addr, 6u);
                     g_lastIncomingAudioHandle = handle;
@@ -1774,6 +2065,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                     memcpy(pad->name, rname, nl);
                     pad->name[nl] = '\0';
                     pad->padType = BtHid_DetectPadType(pad->name, 0, 0, pad->isBle);
+                    request_t4_bond(pad);
                     if (pad->xinputSlot >= 0) {
                         uint8_t dbAddrType = !pad->isBle ? BT360_ADDR_CLASSIC
                                            : ((pad->addrType == BD_ADDR_TYPE_LE_RANDOM) ? BT360_ADDR_LE_RANDOM : BT360_ADDR_LE_PUBLIC);
@@ -1828,17 +2120,21 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
         case HCI_EVENT_DISCONNECTION_COMPLETE: {
             hci_con_handle_t handle = hci_event_disconnection_complete_get_connection_handle(packet);
             BT_ACTIVE_PAD* pad = find_pad_by_con_handle(handle);
-            if (pad != NULL && pad->isBle) {
+            if (pad != NULL) {
                 char           padName[BT360_IPC_NAME_LEN];
                 BT360_PAD_TYPE padType = pad->padType;
+                BOOL wasBle = pad->isBle;
                 memcpy(padName, pad->name, sizeof(padName));
-                BtLog_Printf("BLE: Mando desconectado handle=0x%04X ('%s')", (unsigned)handle, padName);
+                BtLog_Printf("%s: Mando desconectado handle=0x%04X ('%s')", wasBle ? "BLE" : "Classic", (unsigned)handle, padName);
                 BtLog_FlushToDisk();
                 free_active_pad(pad);
                 notify_pad_disconnected(padType, padName);
                 BtLog_Printf("BLE: Desconexion procesada OK (handle=0x%04X).", (unsigned)handle);
                 BtLog_FlushToDisk();
                 g_bleBgScanNextTick = GetTickCount() + 2000u;
+                if (!wasBle) {
+                        if (g_btstackWorking) gap_connectable_control(1);
+                }
             }
             if (g_lastIncomingAudioValid && handle == g_lastIncomingAudioHandle &&
                 BtAudio_GetState() == BT360_AUDIO_STATE_IDLE && !g_audioManualDisconnect &&
@@ -1869,6 +2165,9 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
 static VOID start_btstack_once(VOID) {
     PVOID                 tlvCtx = NULL;
     const btstack_tlv_t*  tlvImpl;
+    USHORT                adapterVid = 0, adapterPid = 0;
+    BtUsb_GetDongleInfo(&adapterVid, &adapterPid, NULL, NULL, NULL, NULL);
+    bt360_hci_set_legacy_usb(adapterVid == 0x22B8u && adapterPid == 0x0850u);
 
     if (!g_btstackInitialized) {
         btstack_memory_init();
@@ -1902,7 +2201,14 @@ static VOID start_btstack_once(VOID) {
         battery_service_client_init();
 
         /* GAP + BlueRetro-grade CSR8510 Piconet Master / Link Policy / BLE Stability settings */
-        hci_set_inquiry_mode(INQUIRY_MODE_RSSI_AND_EIR);
+        {
+            USHORT vid = 0, pid = 0;
+            BtUsb_GetDongleInfo(&vid, &pid, NULL, NULL, NULL, NULL);
+            /* PC850/BCM2035 rejects extended inquiry; other adapters negotiate
+             * their requested mode after Read_Local_Supported_Features. */
+            hci_set_inquiry_mode((vid == 0x22B8u && pid == 0x0850u)
+                                ? INQUIRY_MODE_STANDARD : INQUIRY_MODE_RSSI_AND_EIR);
+        }
         hci_set_master_slave_policy(0);                  /* Xbox ALWAYS Master (no broken scatternets!) */
         gap_set_allow_role_switch(true);
         gap_set_default_link_policy_settings(0x0001u);   /* Role Switch ON, Sniff OFF (zero A2DP jitter) */
@@ -1948,6 +2254,32 @@ static VOID pump_ipc_commands(VOID) {
         oldIrql = KfAcquireSpinLock(&g_ipcLock);
         if (g_ipcTail != g_ipcHead) {
             cmd = g_ipcCmdQ[g_ipcTail];
+            if ((cmd.type == IPC_CMD_START_SCAN || cmd.type == IPC_CMD_CONNECT || cmd.type == IPC_CMD_CONNECT_AUDIO) &&
+                g_hciRecoveryFailed && cmd.recoveryTried) {
+                g_ipcTail = (g_ipcTail + 1u) % BT_IPC_CMD_QUEUE_CAP;
+                KfReleaseSpinLock(&g_ipcLock, oldIrql);
+                BtLog_Printf("HCI RECOVERY: tentativa manual esgotada; comando retirado da fila.");
+                continue;
+            }
+            if ((cmd.type == IPC_CMD_START_SCAN || cmd.type == IPC_CMD_CONNECT || cmd.type == IPC_CMD_CONNECT_AUDIO) &&
+                g_hciRecoveryFailed &&
+                BtUsb_IsDongleReady() && BtUsb_IsTxIdle()) {
+                g_ipcCmdQ[g_ipcTail].recoveryTried = TRUE;
+                KfReleaseSpinLock(&g_ipcLock, oldIrql);
+                g_hciRecoveryFailed = FALSE;
+                g_hciRecoveryCount = 0;
+                g_setupTimedOut = FALSE;
+                BtLog_Printf("HCI RECOVERY: nova tentativa solicitada pelo menu.");
+                start_btstack_once();
+                return; /* Keep Scan queued until WORKING. */
+            }
+            if ((cmd.type == IPC_CMD_START_SCAN || cmd.type == IPC_CMD_CONNECT || cmd.type == IPC_CMD_CONNECT_AUDIO) &&
+                (classic_setup_busy() || g_connectRequest.valid ||
+                 (g_classicIncomingUntil && (int32_t)(GetTickCount() - g_classicIncomingUntil) < 0) ||
+                 (!g_scanning && bt360_hci_classic_busy()))) {
+                KfReleaseSpinLock(&g_ipcLock, oldIrql);
+                return; /* Leave the command queued until the preceding operation finishes. */
+            }
             g_ipcTail = (g_ipcTail + 1u) % BT_IPC_CMD_QUEUE_CAP;
             hasCmd = TRUE;
         }
@@ -1965,6 +2297,9 @@ static VOID pump_ipc_commands(VOID) {
                 host_stop_scan_internal();
                 break;
             case IPC_CMD_CONNECT: {
+                const BT_PAIRED_ENTRY* paired = paired_db_find(cmd.bdAddr);
+                if (paired) g_classicBlocked[paired - g_pairedFile.entries] = FALSE;
+                if (paired) g_classicRetryAfter[paired - g_pairedFile.entries] = 0;
                 BOOL  isAudio = FALSE;
                 char  devName[BT360_IPC_NAME_LEN];
                 ULONG k;
@@ -2027,24 +2362,16 @@ static VOID pump_ipc_commands(VOID) {
                 g_lastIncomingAudioHandle = HCI_CON_HANDLE_INVALID;
                 BtAudio_Disconnect();
                 break;
+            case IPC_CMD_POWER_OFF:
             case IPC_CMD_DISCONNECT: {
+                if (g_connectRequest.valid && memcmp(g_connectRequest.addr, cmd.bdAddr, 6) == 0)
+                    g_connectRequest.valid = FALSE;
+                const BT_PAIRED_ENTRY* paired = paired_db_find(cmd.bdAddr);
+                if (paired) g_classicBlocked[paired - g_pairedFile.entries] = (cmd.type == IPC_CMD_DISCONNECT);
+                g_classicRetryTick = GetTickCount() + 8000u;
                 BT_ACTIVE_PAD* pad = find_pad_by_addr(cmd.bdAddr);
                 BT360_IPC_AUDIO_STATUS ast;
-                if (pad != NULL) {
-                    if (pad->isBle) {
-                        if (pad->hidCid) hids_host_disconnect(pad->hidCid);
-                        if (pad->conHandle != HCI_CON_HANDLE_INVALID) {
-                            gap_disconnect(pad->conHandle);
-                        } else {
-                            gap_connect_cancel();
-                            g_bleConnecting = FALSE;
-                        }
-                        g_bleBgScanNextTick = GetTickCount() + 30000u; /* Respect manual disconnect / Guide-hold power-off: pad keeps advertising ~20s */
-                    } else if (pad->hidCid) {
-                        hid_host_disconnect(pad->hidCid);
-                    }
-                    free_active_pad(pad);
-                }
+                disconnect_pad(pad);
                 BtAudio_GetStatus(&ast);
                 if (ast.state != BT360_AUDIO_STATE_IDLE && memcmp(ast.bdAddr, cmd.bdAddr, 6u) == 0) {
                     g_audioManualDisconnect   = TRUE;
@@ -2055,22 +2382,16 @@ static VOID pump_ipc_commands(VOID) {
                 break;
             }
             case IPC_CMD_FORGET: {
+                if (g_connectRequest.valid && memcmp(g_connectRequest.addr, cmd.bdAddr, 6) == 0)
+                    g_connectRequest.valid = FALSE;
+                const BT_PAIRED_ENTRY* paired = paired_db_find(cmd.bdAddr);
+                unsigned cacheIdx;
+                if (paired) g_classicBlocked[paired - g_pairedFile.entries] = FALSE;
+                for (cacheIdx = 0; cacheIdx < BT_PAIRED_MAX; cacheIdx++)
+                    if (memcmp(g_descCache[cacheIdx].addr, cmd.bdAddr, 6) == 0) g_descCache[cacheIdx].len = 0;
                 BT_ACTIVE_PAD* pad = find_pad_by_addr(cmd.bdAddr);
                 BT360_IPC_AUDIO_STATUS ast;
-                if (pad != NULL) {
-                    if (pad->isBle) {
-                        if (pad->hidCid) hids_host_disconnect(pad->hidCid);
-                        if (pad->conHandle != HCI_CON_HANDLE_INVALID) {
-                            gap_disconnect(pad->conHandle);
-                        } else {
-                            gap_connect_cancel();
-                            g_bleConnecting = FALSE;
-                        }
-                    } else if (pad->hidCid) {
-                        hid_host_disconnect(pad->hidCid);
-                    }
-                    free_active_pad(pad);
-                }
+                disconnect_pad(pad);
                 BtAudio_CancelPendingForAddr(cmd.bdAddr);
                 g_lastIncomingAudioValid  = FALSE;
                 g_lastIncomingAudioHandle = HCI_CON_HANDLE_INVALID;
@@ -2196,7 +2517,11 @@ VOID BtHost_TickPassive(VOID) {
     ULONG gen         = BtUsb_GetAttachGeneration();
 
     /* Handle dongle hot-plug attach / detach */
-    if (dongleReady && (!g_btstackPoweredOn || gen != g_lastAttachGen)) {
+    if (dongleReady && (gen != g_lastAttachGen || (!g_btstackPoweredOn && !g_hciRecoveryFailed))) {
+        if (gen != g_lastAttachGen) {
+            g_hciRecoveryCount = 0;
+            g_hciRecoveryFailed = FALSE;
+        }
         g_lastAttachGen = gen;
         start_btstack_once();
     } else if (!dongleReady && g_btstackPoweredOn) {
@@ -2211,7 +2536,10 @@ VOID BtHost_TickPassive(VOID) {
         g_btstackWorking   = FALSE;
         g_bleBgScanActive  = FALSE;
         g_bleConnecting    = FALSE;
-        hci_power_control(HCI_POWER_OFF);
+        /* The USB device is already gone. Graceful HALTING needs HCI replies
+         * and leaves reset/connection timers alive on a dead transport. */
+        g_pendingHciSoftReset = FALSE;
+        bt360_hci_abort_transport();
         BtLang_Notify(BL_ADAPTER_REMOVED);
     }
 
@@ -2286,6 +2614,11 @@ VOID BtHost_TickPassive(VOID) {
             BtLog_Printf("SCAN: Fase BLE terminada -> reiniciando fase Classic GIAC (5.1 s)...");
             gap_inquiry_set_lap(0x9E8B33u);
             gap_inquiry_start(4u);
+        } else if (!hci_le_supported() && (int32_t)(now - g_scanPhaseEndTick) >= 0) {
+            /* Keep the active Classic inquiry; its completion starts the next
+             * round. Never issue LE commands on a Classic-only controller. */
+            g_scanPhaseEndTick = now + 6500u;
+            BtLog_Printf("SCAN: aguardando fim da busca Classic (BLE indisponivel).");
         } else if (g_scanPhase != SCAN_PHASE_BLE && (int32_t)(now - g_scanPhaseEndTick) >= 0) {
             g_scanPhase        = SCAN_PHASE_BLE;
             g_scanPhaseEndTick = now + 5000u;
@@ -2299,20 +2632,41 @@ VOID BtHost_TickPassive(VOID) {
     }
 
     /* Execute queued IPC commands, HCI timeouts/watchdog, TestRumble auto-stop, BT rumble, A2DP SBC audio, and wired USB HID */
+    /* Keep the Core default even when another pad is active. The 1.28 s
+       shortcut cut T4 Pro paging short (HCI status 0x04) with Nova connected.
+       This is a controller deadline, not a sleep in the packet/input worker. */
     if (g_btstackWorking && !g_pageTimeoutSet && hci_can_send_command_packet_now()) {
         g_pageTimeoutSet = TRUE;
-        hci_send_cmd(&hci_write_page_timeout, 0x2000u); /* 5.12 s Classic Page Timeout (better for Apple H1 / Beats / Buds) */
+        hci_send_cmd(&hci_write_page_timeout, 0x2000u);
+        BtLog_Printf("CLASSIC PAGE: solicitado timeout=0x2000 (5120 ms), inclusive com outro pad ativo.");
     } else if (g_btstackWorking && !g_acceptTimeoutSet && hci_can_send_command_packet_now()) {
         g_acceptTimeoutSet = TRUE;
         hci_send_cmd(&bt360_hci_write_conn_accept_timeout, 0x7D00u); /* 20.0 s Connection Accept Timeout (BlueRetro) */
     }
-    if (g_btstackWorking) {
+    if (g_btstackPoweredOn && !g_hciRecoveryFailed) {
         int wd = bt360_hci_watchdog_tick(GetTickCount());
-        if (wd == 1) {
-            BtLog_Printf("HCI WATCHDOG: num_cmd_packets recuperado automaticamente!");
-        } else if (wd == 2 && !g_pendingHciSoftReset) {
+        (void)classic_setup_busy();
+        if (BtUsb_HasTransportError() || g_setupTimedOut) wd = 2;
+        if (wd == 2 && !g_pendingHciSoftReset && BtUsb_IsTxIdle()) {
             ULONG k;
-            BtLog_Printf("HCI WATCHDOG CRITICO: 3 timeouts seguidos -> reinicio limpio HCI_POWER_OFF->ON!");
+            if (++g_hciRecoveryCount > 2u) {
+                g_hciRecoveryFailed = TRUE;
+                g_pendingHciSoftReset = FALSE;
+                g_btstackWorking = FALSE;
+                g_btstackPoweredOn = FALSE;
+                /* Stop BTstack's independent Reset resend timer too. */
+                bt360_hci_abort_transport();
+                BtLog_Printf("HCI COMPAT: recuperacao interrompida apos 2 tentativas; reconecte o dongle.");
+                return;
+            }
+            if (!g_btstackWorking && BtUsb_RecoverMotorolaBoot()) {
+                g_hciRecoveryFailed = TRUE; /* New USB attach generation clears this latch. */
+                g_pendingHciSoftReset = FALSE;
+                g_btstackPoweredOn = FALSE;
+                bt360_hci_abort_transport();
+                return;
+            }
+            BtLog_Printf("HCI COMPAT: timeout/falha USB -> reinicio limpo, tentativa %u/2.", g_hciRecoveryCount);
             host_stop_scan_internal();
             BtAudio_Disconnect();
             for (k = 0; k < BT360_MAX_VIRTUAL_PADS; k++) {
@@ -2321,15 +2675,29 @@ VOID BtHost_TickPassive(VOID) {
             g_pendingHciSoftReset = TRUE;
             g_btstackPoweredOn    = FALSE;
             g_btstackWorking      = FALSE;
-            hci_power_control(HCI_POWER_OFF);
+            bt360_hci_abort_transport();
             return;
         }
     }
+    {
+    DWORD stageTick = GetTickCount();
     pump_ipc_commands();
+    BtLog_SlowStage("IPC", stageTick);
+    stageTick = GetTickCount();
+    BtXInput_TickGuide();
     BtXInput_TickTestRumble();
     pump_rumble_feedback();
+    BtLog_SlowStage("Guide/rumble", stageTick);
+    stageTick = GetTickCount();
     BtAudio_TickPassive();
+    BtLog_SlowStage("audio", stageTick);
+    stageTick = GetTickCount();
     BtUsbHid_TickPassive();
+    BtLog_SlowStage("USB HID", stageTick);
+    }
+
+    pump_classic_reconnect();
+    pump_motorola_dual_link();
 
     /* Auto-save newly connected A2DP audio device + background auto-reconnect with smart backoff */
     if (g_btstackWorking) {
@@ -2354,7 +2722,8 @@ VOID BtHost_TickPassive(VOID) {
         g_prevAudioState = curAudioState;
 
         /* Never page out while a paired headset's incoming ACL is up: paging during its setup wedges the CSR8510 clone */
-        if (!g_scanning && !g_audioManualDisconnect && !g_lastIncomingAudioValid &&
+        if (!g_scanning && !classic_setup_busy() && !g_connectRequest.valid && !bt360_hci_classic_busy() &&
+            !g_audioManualDisconnect && !g_lastIncomingAudioValid &&
             curAudioState == BT360_AUDIO_STATE_IDLE && BtCfg_AudioAutoReconnect()) {
             if (g_nextAudioAutoConnTick == 0u) {
                 uint8_t pref[6];
@@ -2415,7 +2784,7 @@ VOID BtHost_TickPassive(VOID) {
         }
 
         /* Sync LE hardware whitelist once per pairing change (fits controller le_whitelist_capacity cleanly!) */
-        if (!g_bleWlConfigured && g_pairedLoaded && !g_bleBgScanActive && !g_scanning && !g_bleConnecting) {
+        if (hci_le_supported() && !g_bleWlConfigured && g_pairedLoaded && !g_bleBgScanActive && !g_scanning && !g_bleConnecting) {
             ULONG k;
             ULONG bleCount = 0;
             uint8_t wlCap = bt360_get_le_whitelist_capacity();
@@ -2596,6 +2965,10 @@ BOOL Bt360Ipc_StartScan(DWORD durationSec) {
     return enqueue_ipc_cmd(IPC_CMD_START_SCAN, durationSec, NULL, 0);
 }
 
+BOOL BtHost_QueuePadPowerOff(const uint8_t addr[6]) {
+    return enqueue_ipc_cmd(IPC_CMD_POWER_OFF, 0, addr, BT360_ADDR_CLASSIC);
+}
+
 BOOL Bt360Ipc_StopScan(VOID) {
     return enqueue_ipc_cmd(IPC_CMD_STOP_SCAN, 0, NULL, 0);
 }
@@ -2615,6 +2988,13 @@ BOOL Bt360Ipc_GetDiscoveredDevices(BT360_IPC_DEVICE* outList, DWORD maxCount, DW
     }
     KfReleaseSpinLock(&g_ipcLock, oldIrql);
     *outCount = n;
+    {
+        static DWORD reportedCount = 0xFFFFFFFFu;
+        if (reportedCount != n) {
+            reportedCount = n;
+            BtLog_Printf("IPC DISCOVERY: Manager recebeu %lu dispositivo(s).", (unsigned long)n);
+        }
+    }
     return TRUE;
 }
 

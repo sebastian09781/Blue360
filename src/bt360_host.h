@@ -14,6 +14,7 @@ VOID BtHost_Init(VOID);
 
 /* Periodic PASSIVE_LEVEL tick: manages hot-plug, scan timer, combo trigger, IPC queue & rumble */
 VOID BtHost_TickPassive(VOID);
+BOOL BtHost_QueuePadPowerOff(const uint8_t addr[6]);
 
 /* Returns TRUE when at least one Bluetooth gamepad (Classic or BLE) is connected */
 BOOL BtHost_HasConnectedBtPad(VOID);

@@ -1,4 +1,5 @@
 #include "bt360_xinput.h"
+#include "bt360_host.h"
 #include "bt360_remap.h"
 #include "bt360_detour.h"
 #include "bt360_log.h"
@@ -68,6 +69,8 @@ typedef struct _BT_VIRTUAL_PAD {
 
 static BT_VIRTUAL_PAD g_pads[BT360_MAX_VIRTUAL_PADS];
 static ULONG          g_padLock = 0;
+static DWORD          g_pendingGuideMask;
+static BOOL           g_guideDispatchBusy;
 
 static BT_DETOUR g_detourReadState;
 static BT_DETOUR g_detourGetCaps;
@@ -82,6 +85,8 @@ static BOOL                    g_xinputReady        = FALSE;
 
 /* Guide-only volume & quick-scan state (updated from Hook_XInputdReadState ONLY when g_uiActive == TRUE!) */
 static volatile BOOL           g_uiActive           = FALSE;
+static volatile DWORD          g_uiPollTick;
+static VOID ui_settings_thread(PVOID context);
 static volatile DWORD          g_guideOwnerCtx      = 0;
 static volatile LONG           g_guideRightY        = 0;
 static volatile LONG           g_guideButtons       = 0;
@@ -133,7 +138,7 @@ static FN_XAM_USER_BIND_DEVICE locate_xam_bind_callback(VOID) {
 }
 
 static __inline VOID capture_and_strip_guide_audio(DWORD ctx, PXINPUT_GAMEPAD pPad) {
-    if (g_uiActive && pPad != NULL) {
+    if (g_uiActive && (DWORD)(GetTickCount() - g_uiPollTick) < 1000u && pPad != NULL) {
         SHORT ry   = pPad->sThumbRY;
         WORD  btns = pPad->wButtons;
         BOOL  busy = (ry > 16000 || ry < -16000 ||
@@ -166,7 +171,6 @@ static NTSTATUS Hook_XInputdReadState(DWORD dwDeviceContext, PDWORD pdwPacketNum
         KIRQL          oldIrql;
         XINPUT_GAMEPAD localState;
         DWORD          pktNum    = 0;
-        BOOL           fireGuide = FALSE;
         BOOL           powerOff  = FALSE;
         uint8_t        offAddr[6];
         BOOL           isActive;
@@ -190,7 +194,7 @@ static NTSTATUS Hook_XInputdReadState(DWORD dwDeviceContext, PDWORD pdwPacketNum
                     /* Open the Guide once per press, like a real 360 pad (holding no longer re-opens it) */
                     g_pads[slot].guideHeld     = TRUE;
                     g_pads[slot].lastGuideTick = now;
-                    fireGuide = TRUE;
+                    if (userIdx < 4u) g_pendingGuideMask |= 1u << userIdx;
                 } else if (!g_pads[slot].guideOffSent && !g_pads[slot].isUsb &&
                            (now - g_pads[slot].lastGuideTick) >= 2500u) {
                     /* Long hold = "turn off controller": drop the Bluetooth link so the pad powers down */
@@ -231,11 +235,8 @@ static NTSTATUS Hook_XInputdReadState(DWORD dwDeviceContext, PDWORD pdwPacketNum
         if (pfUnk != NULL) {
             *pfUnk = FALSE;
         }
-        if (fireGuide && g_fnSendXenonBtn != NULL) {
-            g_fnSendXenonBtn(userIdx);
-        }
         if (powerOff) {
-            Bt360Ipc_DisconnectDevice(offAddr);
+            BtHost_QueuePadPowerOff(offAddr);
         }
         return STATUS_SUCCESS;
     }
@@ -438,6 +439,16 @@ BOOL BtXInput_Init(VOID) {
     }
 
     g_xinputReady = TRUE;
+    {
+        HANDLE thread = NULL;
+        ULONG tid = 0;
+        if (NT_SUCCESS(ExCreateThread(&thread, 0x8000u, &tid, XapiThreadStartup,
+                                      ui_settings_thread, NULL, EX_CREATE_FLAG_SYSTEM | 0x10000000u)) && thread) {
+            NtClose(thread);
+        } else {
+            BtLog_Printf("XINPUT: nao foi possivel iniciar a thread UI/config; hotkeys aguardam UI.");
+        }
+    }
     BtLog_Printf("XINPUT: 3 hooks instalados limpiamente (estilo hiddriver360: ReadState, GetCapabilitiesEx, SetState).");
     return TRUE;
 }
@@ -744,6 +755,42 @@ BOOL BtXInput_TriggerTestRumble(DWORD userIndex, uint8_t left, uint8_t right, DW
     return FALSE;
 }
 
+static VOID GuideDispatchThread(PVOID context) {
+    DWORD mask = (DWORD)(uintptr_t)context;
+    DWORD user;
+    KIRQL irql;
+    for (user = 0; user < 4u; user++) {
+        if ((mask & (1u << user)) && g_fnSendXenonBtn) g_fnSendXenonBtn(user);
+    }
+    irql = KfAcquireSpinLock(&g_padLock);
+    g_guideDispatchBusy = FALSE;
+    KfReleaseSpinLock(&g_padLock, irql);
+}
+
+VOID BtXInput_TickGuide(VOID) {
+    HANDLE thread = NULL;
+    ULONG tid = 0;
+    DWORD mask;
+    NTSTATUS status;
+    KIRQL irql = KfAcquireSpinLock(&g_padLock);
+    mask = g_guideDispatchBusy ? 0u : g_pendingGuideMask;
+    if (mask) {
+        g_pendingGuideMask = 0u;
+        g_guideDispatchBusy = TRUE;
+    }
+    KfReleaseSpinLock(&g_padLock, irql);
+    if (!mask) return;
+    status = ExCreateThread(&thread, 0x4000u, &tid, XapiThreadStartup,
+                            GuideDispatchThread, (PVOID)(uintptr_t)mask, 0u);
+    if (NT_SUCCESS(status) && thread) NtClose(thread);
+    else {
+        irql = KfAcquireSpinLock(&g_padLock);
+        g_pendingGuideMask |= mask;
+        g_guideDispatchBusy = FALSE;
+        KfReleaseSpinLock(&g_padLock, irql);
+    }
+}
+
 VOID BtXInput_TickTestRumble(VOID) {
     KIRQL oldIrql;
     DWORD now = GetTickCount();
@@ -848,16 +895,33 @@ VOID BtXInput_NotifyAscii(const char* ascii) {
     }
 }
 
-/* Update g_uiActive via XamIsUIActive (ord 748) and collect pre-mask Guide inputs (virtual + native!) */
+/* UI queries and file reads can wait inside XAM/filesystem. Never run them in BT's consumer. */
+static VOID ui_settings_thread(PVOID context) {
+    LARGE_INTEGER_K interval;
+    (void)context;
+    interval.QuadPart = -1000000LL; /* 100 ms */
+    for (;;) {
+        DWORD started = GetTickCount();
+        BOOL open = (g_fnXamIsUIActive && g_fnXamIsUIActive()) ? TRUE : FALSE;
+        KIRQL irql;
+        BtLog_SlowStage("XAM UI (thread separada)", started);
+        irql = KfAcquireSpinLock(&g_padLock);
+        g_uiActive = open;
+        g_uiPollTick = GetTickCount();
+        KfReleaseSpinLock(&g_padLock, irql);
+        KeDelayExecutionThread(0u, FALSE, &interval);
+    }
+}
+
+/* Read only a cached UI snapshot and pre-mask Guide input; no XAM calls/file IO. */
 static BOOL poll_guide_inputs(WORD* outButtons, SHORT* outRightY) {
-    BOOL  uiOpen = (g_fnXamIsUIActive != NULL && g_fnXamIsUIActive()) ? TRUE : FALSE;
     DWORD now    = GetTickCount();
+    BOOL  uiOpen = g_uiActive && (DWORD)(now - g_uiPollTick) < 1000u;
     WORD  btns   = 0;
     SHORT ry     = 0;
     KIRQL oldIrql;
     int   i;
 
-    g_uiActive = uiOpen;
     if (!uiOpen) {
         g_guideRightY  = 0;
         g_guideButtons = 0;

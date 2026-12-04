@@ -1,0 +1,28 @@
+Blue360 - soporte opcional de compilacion xSDK
+
+El build XDK original sigue usando build.bat sin definir BT360_XSDK.
+Esta carpeta permite compilar el plugin con el toolchain powerpc-xsdk-elf
+de xenosworks/xsdk. No use un compilador PowerPC SVR4 generico.
+Referencia usada: xSDK 9e6de98f6b5d737bce0fecd2864edae94bdd2637,
+GCC 15.3.0 y binutils 2.47. Preparacion del toolchain:
+https://github.com/xenosworks/xsdk/blob/9e6de98f6b5d737bce0fecd2864edae94bdd2637/docs/GETTING_STARTED.md
+
+Build (Linux/WSL, dependencias ya instaladas):
+  make -C xsdk_port -j2
+Por defecto: XSDK_ROOT=$HOME/xsdk
+  TOOLCHAIN=$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-
+  BUILD=$HOME/bt360-upgrade-build
+Salida: xsdk_port/build/bt360.xex
+Use un cache BUILD distinto si cambia de checkout, flags o variante.
+
+Pruebas host (Python 3, cc y Git en Linux/WSL):
+  python3 xsdk_port/check_all.py
+Para verificar tambien el binario xSDK:
+  python3 xsdk_port/check_all.py --xex xsdk_port/build/bt360.xex     --elf $HOME/bt360-upgrade-build/bt360.elf     --nm $HOME/xsdk-gcc/bin/powerpc-xsdk-elf-nm
+Puede guardar resultados con --report /ruta/resultados.json.
+El audit necesita los commits 60e8992 (v3.2.3) y facb54a (main) en Git;
+use un clone completo o haga fetch de ese commit en un clone superficial.
+No depende de tags privados, logs o archivos de pareamiento del usuario.
+
+La suite verifica el codigo con stubs de host, no simula radio o kernel.
+El build XDK y la aceptacion fisica de la base main facb54a siguen pendientes.

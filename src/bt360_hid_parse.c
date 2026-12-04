@@ -21,6 +21,44 @@ static int str_contains_ci(const char* haystack, const char* needle) {
     return 0;
 }
 
+/* Captured on the Xbox with these controllers in Android mode. */
+static const uint8_t gamesir_t4_descriptor[] = {
+    0x05, 0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x02, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08,
+    0x09, 0xCD, 0x09, 0xB6, 0x09, 0xB5, 0x09, 0xEA, 0x09, 0xE9, 0x09, 0xB8, 0x0A, 0x24, 0x02, 0x0A,
+    0x23, 0x02, 0x81, 0x02, 0xC0, 0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x85, 0x07, 0x09, 0x01, 0xA1,
+    0x00, 0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08,
+    0x95, 0x04, 0x81, 0x02, 0xC0, 0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x35, 0x00, 0x46, 0x3B, 0x01,
+    0x65, 0x14, 0x75, 0x04, 0x95, 0x01, 0x81, 0x42, 0x75, 0x04, 0x95, 0x01, 0x81, 0x01, 0x05, 0x09,
+    0x19, 0x01, 0x29, 0x10, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x10, 0x81, 0x02, 0x05, 0x02,
+    0x15, 0x00, 0x26, 0xFF, 0x00, 0x09, 0xC4, 0x09, 0xC5, 0x95, 0x02, 0x75, 0x08, 0x81, 0x02, 0x75,
+    0x08, 0x95, 0x01, 0x81, 0x01, 0xC0,
+};
+static const uint8_t gamesir_nova_descriptor[] = {
+    0x05, 0x01, 0x09, 0x05, 0xA1, 0x01, 0x85, 0x01, 0x05, 0x01, 0x09, 0x01, 0xA1, 0x00, 0x09, 0x30,
+    0x09, 0x31, 0x09, 0x32, 0x09, 0x35, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x04, 0x81,
+    0x02, 0xC0, 0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x35, 0x00, 0x46, 0x3B, 0x01, 0x65, 0x14, 0x75,
+    0x04, 0x95, 0x01, 0x81, 0x42, 0x75, 0x04, 0x95, 0x01, 0x81, 0x01, 0x05, 0x09, 0x19, 0x01, 0x29,
+    0x10, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x10, 0x81, 0x02, 0x05, 0x02, 0x15, 0x00, 0x26,
+    0xFF, 0x00, 0x09, 0xC4, 0x09, 0xC5, 0x95, 0x02, 0x75, 0x08, 0x81, 0x02, 0x05, 0x0C, 0x09, 0x30,
+    0x09, 0xE9, 0x09, 0xEA, 0x75, 0x01, 0x95, 0x03, 0x81, 0x02, 0x95, 0x05, 0x81, 0x03, 0xC0, 0x05,
+    0x0C, 0x09, 0x01, 0xA1, 0x01, 0x85, 0x03, 0x09, 0x40, 0x0A, 0x23, 0x02, 0x0A, 0x24, 0x02, 0x09,
+    0x65, 0x05, 0x07, 0x09, 0x46, 0x05, 0x0C, 0x09, 0x8F, 0x09, 0xEA, 0x09, 0xE9, 0x75, 0x01, 0x95,
+    0x08, 0x81, 0x02, 0x95, 0x08, 0x81, 0x03, 0xC0,
+};
+
+const uint8_t* BtHid_KnownDescriptor(const char* name, uint16_t* len) {
+    *len = 0;
+    if (str_contains_ci(name, "gamesir-t4pro")) {
+        *len = sizeof(gamesir_t4_descriptor);
+        return gamesir_t4_descriptor;
+    }
+    if (str_contains_ci(name, "gamesir-nova lite")) {
+        *len = sizeof(gamesir_nova_descriptor);
+        return gamesir_nova_descriptor;
+    }
+    return NULL;
+}
+
 static SHORT u8_to_s16_axis(uint8_t v, BOOL invert) {
     int32_t s = ((int32_t)v - 128) * 256;
     if (invert) s = -s;
@@ -401,13 +439,10 @@ static BOOL parse_android_no_desc(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD
         if (b1 & 0x20u) gp->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
         if (b1 & 0x40u) gp->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
 
-        gp->bLeftTrigger  = r[8];
-        gp->bRightTrigger = r[9];
+        gp->bRightTrigger = r[8];
+        gp->bLeftTrigger  = r[9];
         if (gp->bLeftTrigger == 0 && (b1 & 0x01u))  gp->bLeftTrigger  = 255u;
         if (gp->bRightTrigger == 0 && (b1 & 0x02u)) gp->bRightTrigger = 255u;
-        if (len >= 11u && (r[10] & 0x01u)) {
-            *guide = TRUE;
-        }
         return TRUE;
     }
     if (len >= 8u) {
@@ -454,20 +489,33 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
         return parse_android_no_desc(r, len, gp, guide);
     }
 
+    {
+        BOOL hasId = btstack_hid_report_id_declared(desc, descLen);
+        uint16_t reportId = hasId ? r[0] : HID_REPORT_ID_UNDEFINED;
+        int bytes = btstack_hid_get_report_size_for_id(reportId, HID_REPORT_TYPE_INPUT, desc, descLen);
+        if (bytes <= 0 || len < (uint16_t)(bytes + hasId)) return FALSE;
+    }
     btstack_hid_parser_init(&parser, desc, descLen, HID_REPORT_TYPE_INPUT, r, len);
     while (maxFields-- > 0 && btstack_hid_parser_has_more(&parser)) {
         btstack_hid_parser_get_field(&parser, &usagePage, &usage, &value);
-        parsedAny = TRUE;
+        /* Consumer/media-only reports must not replace the gamepad state. */
+        if ((usagePage == 0x01u && (usage == 0x30u || usage == 0x31u ||
+             usage == 0x32u || usage == 0x33u || usage == 0x34u || usage == 0x35u || usage == 0x39u)) ||
+            (usagePage == 0x02u && (usage == 0xC4u || usage == 0xC5u)) || usagePage == 0x09u)
+            parsedAny = TRUE;
 
         if (usagePage == 0x01u) { /* Generic Desktop */
             int32_t logMin = parser.usage_iterator.global_logical_minimum;
             int32_t logMax = parser.usage_iterator.global_logical_maximum;
             int32_t scaled = 0;
+            int32_t axisValue = value;
 
             if (logMax > logMin) {
-                if (value < logMin) value = logMin;
-                if (value > logMax) value = logMax;
-                scaled = (int32_t)(((int64_t)(value - logMin) * 65535LL) / (int64_t)(logMax - logMin)) - 32768;
+                /* Keep the original value for Hat Switch. Null-state hats
+                 * such as T4 Pro 0x0f must not be clamped to direction 7. */
+                if (axisValue < logMin) axisValue = logMin;
+                if (axisValue > logMax) axisValue = logMax;
+                scaled = (int32_t)(((int64_t)(axisValue - logMin) * 65535LL) / (int64_t)(logMax - logMin)) - 32768;
             }
             if (scaled > 32767)  scaled = 32767;
             if (scaled < -32767) scaled = -32767;
@@ -496,9 +544,9 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
                 trig = (BYTE)(((int64_t)(value - logMin) * 255LL) / (int64_t)(logMax - logMin));
             }
             if (usage == 0xC5u) {
-                gp->bLeftTrigger = trig;  /* Brake -> LT */
+                if (trig > gp->bLeftTrigger) gp->bLeftTrigger = trig;  /* Brake -> LT */
             } else if (usage == 0xC4u) {
-                gp->bRightTrigger = trig; /* Accelerator -> RT */
+                if (trig > gp->bRightTrigger) gp->bRightTrigger = trig; /* Accelerator -> RT */
             }
         } else if (usagePage == 0x09u && value != 0) { /* Buttons (standard Android/8BitDo D-Input order) */
             switch (usage) {

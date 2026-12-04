@@ -33,6 +33,7 @@ VOID BtXInput_GetActivePorts(BT360_IPC_PORT_INFO outPorts[4]);
 BOOL BtXInput_GetRawPortState(DWORD userIndex, XINPUT_GAMEPAD* outRaw, XINPUT_GAMEPAD* outMapped);
 BOOL BtXInput_TriggerTestRumble(DWORD userIndex, uint8_t left, uint8_t right, DWORD durationMs);
 VOID BtXInput_TickTestRumble(VOID);
+VOID BtXInput_TickGuide(VOID);
 
 /* Native Xbox 360 toast notification via XNotifyQueueUI (xam ord 656) */
 VOID BtXInput_Notify(const WCHAR* message);

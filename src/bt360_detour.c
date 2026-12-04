@@ -20,21 +20,32 @@
 #define BT_TRAMPOLINE_WORDS  256u
 
 /* Genuine executable .text code pool for detour trampolines (zero section-attribute warnings) */
+#ifdef BT360_XSDK
+extern void bt_trampoline_pool(void);
+__asm__(".pushsection .text.bt_trampoline_pool,\"ax\",@progbits\n"
+        ".balign 16\n.global bt_trampoline_pool\nbt_trampoline_pool:\n"
+        ".rept 256\n.long 0x60000000\n.endr\n.popsection\n");
+#else
 __declspec(noinline) static void bt_trampoline_pool(void) {
     BT_NOP64();
     BT_NOP64();
     BT_NOP64();
     BT_NOP64();
 }
+#endif
 
 static uint32_t g_trampolineUsed = 0;
 
 __declspec(noinline) static void ppc_flush_insn(void* addr) {
+#ifdef BT360_XSDK
+    __asm__ __volatile__("dcbst 0,%0\nsync\nicbi 0,%0\nsync\nisync" :: "r"(addr) : "memory");
+#else
     __dcbst(0, addr);
     __sync();
     __emit(0x7C001FAC); /* icbi r0, r3 */
     __sync();
     __emit(0x4C00012C); /* isync */
+#endif
 }
 
 VOID BtDetour_FlushRange(void* start, uint32_t wordCount) {

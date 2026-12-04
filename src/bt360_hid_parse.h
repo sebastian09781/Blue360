@@ -22,6 +22,8 @@ extern "C" {
 BT360_PAD_TYPE BtHid_DetectPadType(const char* name, uint16_t vid, uint16_t pid, BOOL isBle);
 const char*    BtHid_PadTypeName(BT360_PAD_TYPE type);
 
+const uint8_t* BtHid_KnownDescriptor(const char* name, uint16_t* len);
+
 /* Parse incoming Classic or BLE HID report into native XINPUT_GAMEPAD + Guide flag */
 BOOL BtHid_ParseReport(
     BT360_PAD_TYPE  padType,

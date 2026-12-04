@@ -32,13 +32,14 @@ static const char* const g_langStr[BL_COUNT][3] = {
     { "Aud\xED" "fonos Bluetooth",                       "Bluetooth headphones",                          "Fones Bluetooth" }
 };
 
-static uint8_t g_langCached  = BT_LANG_ES;
+static volatile uint8_t g_langCached  = BT_LANG_ES;
 static DWORD   g_langReadTick = 0;
 static BOOL    g_langLoaded  = FALSE;
 static BOOL    g_cfgAutoOff  = FALSE;
 static uint8_t g_cfgPrefAudio[6];
+static ULONG g_cfgLock;
 
-static uint8_t lang_current(VOID) {
+VOID BtLang_PollSettings(VOID) {
     ANSI_STRING       pathStr;
     OBJECT_ATTRIBUTES oa;
     IO_STATUS_BLOCK   iosb;
@@ -49,10 +50,10 @@ static uint8_t lang_current(VOID) {
 
     /* Re-read at most every 3 s so a change in the Manager applies to the next toast / reconnect */
     if (g_langLoaded && (now - g_langReadTick) < 3000u) {
-        return g_langCached;
+        return;
     }
     g_langLoaded   = TRUE;
-    g_langReadTick = now;
+    /* Schedule the next read from completion, not before a potentially slow IO. */
 
     pathStr.Length        = (USHORT)strlen(BT_LANG_CFG_PATH);
     pathStr.MaximumLength = (USHORT)(pathStr.Length + 1u);
@@ -68,6 +69,7 @@ static uint8_t lang_current(VOID) {
         memset(cfg, 0, sizeof(cfg));
         st = NtReadFile(hFile, NULL, NULL, NULL, &iosb, cfg, (ULONG)sizeof(cfg), NULL);
         NtClose(hFile);
+        KIRQL irql = KfAcquireSpinLock(&g_cfgLock);
         if (NT_SUCCESS(st) && iosb.Information >= 3u && cfg[2] >= 1u && cfg[2] <= 3u) {
             g_langCached = (uint8_t)(cfg[2] - 1u);
         }
@@ -79,18 +81,22 @@ static uint8_t lang_current(VOID) {
                 memcpy(g_cfgPrefAudio, &cfg[4], 6u);
             }
         }
+        KfReleaseSpinLock(&g_cfgLock, irql);
     }
-    return g_langCached;
+    g_langReadTick = GetTickCount();
 }
 
 BOOL BtCfg_AudioAutoReconnect(VOID) {
-    (VOID)lang_current();
-    return g_cfgAutoOff ? FALSE : TRUE;
+    KIRQL irql = KfAcquireSpinLock(&g_cfgLock);
+    BOOL enabled = g_cfgAutoOff ? FALSE : TRUE;
+    KfReleaseSpinLock(&g_cfgLock, irql);
+    return enabled;
 }
 
 BOOL BtCfg_PreferredAudio(uint8_t outAddr[6]) {
-    (VOID)lang_current();
+    KIRQL irql = KfAcquireSpinLock(&g_cfgLock);
     memcpy(outAddr, g_cfgPrefAudio, 6u);
+    KfReleaseSpinLock(&g_cfgLock, irql);
     return (outAddr[0] | outAddr[1] | outAddr[2] | outAddr[3] | outAddr[4] | outAddr[5]) != 0u ? TRUE : FALSE;
 }
 
@@ -98,7 +104,7 @@ const char* BtLang_Str(BT_LSTR id) {
     if ((unsigned)id >= (unsigned)BL_COUNT) {
         return "";
     }
-    return g_langStr[id][lang_current()];
+    return g_langStr[id][g_langCached];
 }
 
 VOID BtLang_Notify(BT_LSTR id, ...) {
