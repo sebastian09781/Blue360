@@ -1341,6 +1341,7 @@ VOID BtAudio_TickPassive(VOID) {
         readyNow = (g_audioState == BT360_AUDIO_STATE_IDLE &&
                     g_switchOldHandle == HCI_CON_HANDLE_INVALID &&
                     (int32_t)(now - g_pendingEarliest) >= 0 &&
+                    !BtHost_NameRequestBusy() &&
                     sdp_client_ready()) ? TRUE : FALSE;
         timedOut = ((int32_t)(now - g_pendingDeadline) >= 0 && sdp_client_ready()) ? TRUE : FALSE;
         if (readyNow || timedOut) {
@@ -1654,6 +1655,22 @@ BOOL BtAudio_Connect(const uint8_t bdAddr[6], const char* optionalName) {
     }
 
     g_pendingSwitch = FALSE;
+    if (BtHost_NameRequestBusy()) {
+        /* never page while a remote name request runs (see BtHost_NameRequestBusy): the pending path waits for it */
+        memcpy(g_pendingAddr, bdAddr, 6u);
+        memset(g_pendingName, 0, sizeof(g_pendingName));
+        if (optionalName != NULL && optionalName[0] != '\0') {
+            size_t len = strlen(optionalName);
+            if (len >= BT360_IPC_NAME_LEN) len = BT360_IPC_NAME_LEN - 1u;
+            memcpy(g_pendingName, optionalName, len);
+        }
+        g_pendingSwitch   = TRUE;
+        g_pendingEarliest = GetTickCount() + 50u;
+        g_pendingDeadline = GetTickCount() + 6000u;
+        BtLog_Printf("AUDIO A2DP: Peticion de nombre en curso -> conexion a '%s' en espera.",
+                     g_pendingName[0] ? g_pendingName : "Audio");
+        return TRUE;
+    }
     return start_a2dp_connect_now(bdAddr, optionalName);
 }
 
