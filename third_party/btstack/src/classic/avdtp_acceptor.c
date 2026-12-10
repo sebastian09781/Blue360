@@ -208,7 +208,8 @@ static avdtp_stream_endpoint_t * avdtp_acceptor_get_streamendpoint_from_packet(a
         connection->acceptor_connection_state = acceptor_connection_state;
         connection->reject_signal_identifier  = connection->acceptor_signaling_packet.signal_identifier;
         connection->error_code = AVDTP_ERROR_CODE_BAD_LENGTH;
-        log_info("cmd %d - REJECT", connection->acceptor_signaling_packet.signal_identifier);
+        log_info("cmd %d - REJECT (no SEID byte, offset %u size %u)", connection->acceptor_signaling_packet.signal_identifier,
+                 (unsigned)*in_out_offset, (unsigned)size);
         avdtp_request_can_send_now_acceptor(connection);
         return NULL;
     }
@@ -223,12 +224,25 @@ static avdtp_stream_endpoint_t * avdtp_acceptor_get_streamendpoint_from_packet(a
             connection->error_code = AVDTP_ERROR_CODE_BAD_STATE;
         }
         connection->reject_service_category = connection->acceptor_local_seid;
-        log_info("cmd %d - REJECT", connection->acceptor_signaling_packet.signal_identifier);
+        log_info("cmd %d - REJECT (unknown SEID %u, offset %u size %u, bytes %02x %02x %02x %02x)",
+                 connection->acceptor_signaling_packet.signal_identifier, (unsigned)connection->acceptor_local_seid,
+                 (unsigned)*in_out_offset, (unsigned)size, size > 0u ? packet[0] : 0u, size > 1u ? packet[1] : 0u,
+                 size > 2u ? packet[2] : 0u, size > 3u ? packet[3] : 0u);
         avdtp_request_can_send_now_acceptor(connection);
         return NULL;
     }
 
     *in_out_offset += 1;
+    return stream_endpoint;
+}
+
+// offset is an int: passing (uint16_t *)&offset reads and writes its HIGH half on big-endian CPUs (PowerPC, Xbox 360),
+// i.e. always 0, so every SEID command (GET_ALL_CAPABILITIES, OPEN, START, ...) from a remote initiator was answered
+// with BAD_ACP_SEID. Go through a real uint16_t.
+static avdtp_stream_endpoint_t * avdtp_acceptor_get_streamendpoint_at(avdtp_connection_t * connection, avdtp_acceptor_connection_state_t acceptor_connection_state, uint8_t * packet, uint16_t size, int * in_out_offset){
+    uint16_t offset16 = (uint16_t) *in_out_offset;
+    avdtp_stream_endpoint_t * stream_endpoint = avdtp_acceptor_get_streamendpoint_from_packet(connection, acceptor_connection_state, packet, size, &offset16);
+    *in_out_offset = (int) offset16;
     return stream_endpoint;
 }
 
@@ -301,7 +315,7 @@ void avdtp_acceptor_stream_config_subsm(avdtp_connection_t *connection, uint8_t 
         case AVDTP_SI_DELAYREPORT:          // SEID(1) / reject: ERROR_CODE
         case AVDTP_SI_CLOSE:                // SEID(1) / reject: ERROR_CODE
         case AVDTP_SI_ABORT:                // SEID(1) / reject: ERROR_CODE
-            stream_endpoint = avdtp_acceptor_get_streamendpoint_from_packet(connection, AVDTP_SIGNALING_CONNECTION_ACCEPTOR_W2_REJECT_WITH_ERROR_CODE, packet, size, (uint16_t *)&offset);
+            stream_endpoint = avdtp_acceptor_get_streamendpoint_at(connection, AVDTP_SIGNALING_CONNECTION_ACCEPTOR_W2_REJECT_WITH_ERROR_CODE, packet, size, &offset);
             if (stream_endpoint == NULL){
                 return;
             }
@@ -309,14 +323,14 @@ void avdtp_acceptor_stream_config_subsm(avdtp_connection_t *connection, uint8_t 
 
         case AVDTP_SI_SET_CONFIGURATION:    // SEID(1) + service caps / reject: service category (1), then ERROR_CODE
         case AVDTP_SI_RECONFIGURE:          // SEID(1) + service caps / reject: service category (1), then ERROR_CODE
-            stream_endpoint = avdtp_acceptor_get_streamendpoint_from_packet(connection, AVDTP_SIGNALING_CONNECTION_ACCEPTOR_W2_REJECT_CATEGORY_WITH_ERROR_CODE, packet, size, (uint16_t *)&offset);
+            stream_endpoint = avdtp_acceptor_get_streamendpoint_at(connection, AVDTP_SIGNALING_CONNECTION_ACCEPTOR_W2_REJECT_CATEGORY_WITH_ERROR_CODE, packet, size, &offset);
             if (stream_endpoint == NULL){
                 return;
             }
             break;
 
         case AVDTP_SI_START:                // SEID(1) + Other ACP SEIDs / reject: SEID(1), then ERROR_CODE
-            stream_endpoint = avdtp_acceptor_get_streamendpoint_from_packet(connection, AVDTP_SIGNALING_CONNECTION_ACCEPTOR_W2_REJECT_ACP_SEID_WITH_ERROR_CODE, packet, size,(uint16_t *) &offset);
+            stream_endpoint = avdtp_acceptor_get_streamendpoint_at(connection, AVDTP_SIGNALING_CONNECTION_ACCEPTOR_W2_REJECT_ACP_SEID_WITH_ERROR_CODE, packet, size, &offset);
             if (stream_endpoint == NULL){
                 return;
             }
@@ -324,7 +338,7 @@ void avdtp_acceptor_stream_config_subsm(avdtp_connection_t *connection, uint8_t 
 
         case AVDTP_SI_SUSPEND:              // SEID(1) + Other ACP SEIDs / reject: SEID(1), then ERROR_CODE
             connection->num_suspended_seids = 0;
-            stream_endpoint = avdtp_acceptor_get_streamendpoint_from_packet(connection, AVDTP_SIGNALING_CONNECTION_ACCEPTOR_W2_REJECT_ACP_SEID_WITH_ERROR_CODE, packet, size, (uint16_t *)&offset);
+            stream_endpoint = avdtp_acceptor_get_streamendpoint_at(connection, AVDTP_SIGNALING_CONNECTION_ACCEPTOR_W2_REJECT_ACP_SEID_WITH_ERROR_CODE, packet, size, &offset);
             if (stream_endpoint == NULL){
                 return;
             }
