@@ -114,6 +114,17 @@ No necesitas saber configurar DashLaunch ni editar archivos de texto: **la app i
 - **Controles:** Xbox Wireless Controller (BLE), PS3 DualShock 3 (BT/USB), GameSir (USB / 2.4 GHz) y soporte en código para DualShock 4, DualSense y Switch Pro.
 - **Audio:** Samsung Galaxy Buds Live y audífonos/parlantes Bluetooth genéricos.
 
+### Adaptadores Realtek RTL8761BU (p. ej. TP-Link UB600)
+
+Algunos adaptadores Realtek arrancan bien pero no encuentran ningún dispositivo hasta que reciben su firmware. Blue360 no incluye archivos de Realtek: descárgalos tú mismo del repositorio oficial **[linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)** (carpeta `rtl_bt`, licencia `LICENSES/LICENCE.rtlwifi_firmware.txt`):
+
+- `rtl8761bu_fw.bin`
+- `rtl8761bu_config.bin`
+
+En Windows, `tools\get_realtek_fw.bat` descarga y verifica ambos archivos (más la licencia) en una carpeta `rtl_bt`.
+
+Cópialos sin cambiar el nombre a **`Hdd1:\Apps\Blue360\rtl_bt\`** y reinicia la consola. El plugin carga el firmware al arrancar (unos 2 s; `bt360.log` muestra las líneas `RTK FW:`). Sin estos archivos, o con cualquier otro adaptador, Blue360 funciona igual que antes.
+
 ---
 
 ## Carátula y arte para Aurora

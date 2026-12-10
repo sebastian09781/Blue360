@@ -65,6 +65,17 @@ Just plug in an affordable USB Bluetooth adapter (like **CSR8510 A10**) and **Bl
 - **Power off Bluetooth pad:** hold **Guide / PS for 2.5 s**.
 - **PS3 DualShock 3:** connect via USB for 2–3 seconds once, unplug, then press **PS**.
 
+## Realtek RTL8761BU Adapters (e.g. TP-Link UB600)
+
+Some Realtek adapters start fine but find no devices until they get their firmware. Blue360 ships no Realtek files: download them yourself from the official **[linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)** repository (`rtl_bt` folder, licence `LICENSES/LICENCE.rtlwifi_firmware.txt`):
+
+- `rtl8761bu_fw.bin`
+- `rtl8761bu_config.bin`
+
+On Windows, `tools\get_realtek_fw.bat` downloads and checks both files (plus the licence) into an `rtl_bt` folder for you.
+
+Copy them, names unchanged, to **`Hdd1:\Apps\Blue360\rtl_bt\`** and restart the console. The plugin loads the firmware at boot (about 2 s; `bt360.log` shows `RTK FW:` lines). Without these files, or with any other adapter, Blue360 works exactly as before.
+
 ## Licensing & Credits
 
 See **[LICENSE.md](LICENSE.md)** and **[README.md](README.md#cr%C3%A9ditos-y-licencias)**: Blue360's own code is **MIT**; **BlueKitchen BTstack** (`third_party/btstack/LICENSE`) is free **for non-commercial use only**; **minimp3** is **CC0**.

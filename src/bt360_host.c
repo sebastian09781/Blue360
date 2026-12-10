@@ -1,4 +1,5 @@
 #include "bt360_host.h"
+#include "bt360_rtk_fw.h"
 #include "bt360_ipc.h"
 #include "bt360_log.h"
 #include "bt360_xinput.h"
@@ -1984,6 +1985,8 @@ static VOID start_btstack_once(VOID) {
 
         /* Initialize HCI with our Xbox 360 USBD transport (ZERO CSR BCCMD chipset driver!) */
         hci_init(BtUsb_GetTransport(), NULL);
+        /* Realtek dongles whose ROM firmware finds nothing get their patch from rtl_bt/ (bt360_rtk_fw.c) */
+        hci_set_chipset(BtRtk_GetChipset());
 
         /* Persistent Link Keys + BLE Bonding stored in /Hdd1/bt360_keys.bin */
         tlvImpl = BtTlv_InitAndLoad(&tlvCtx);
