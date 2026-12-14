@@ -9,6 +9,7 @@
       Lee build/bt360.xex y build/bt360_manager.xex (compilados con la version de
       manager/updater.h) y deja en build/release/ todo lo que hay que subir al Release
       vX.Y de GitHub: update.txt, update.sig, bt360.xex, default.xex y Blue360_vX.Y.zip.
+      Tambien pone la version en docs/index.html (la pagina web): commitealo antes de publicar.
 """
 import hashlib
 import os
@@ -89,8 +90,21 @@ def sign_raw(key, data):
     return sig
 
 
+def bump_site(v):
+    """docs/index.html (GitHub Pages) reads the latest release from the GitHub API when it loads; these four fixed
+    strings are what shows if that call fails, and the version search engines index."""
+    p = ROOT / "docs" / "index.html"
+    html = p.read_bytes().decode("utf-8")
+    html, n = re.subn(r'("softwareVersion":"|>v|Blue360_v)\d+\.\d+\.\d+', lambda m: m.group(1) + v, html)
+    if n != 4:
+        sys.exit(f"docs/index.html: esperaba 4 versiones y encontre {n}; revisa la pagina")
+    p.write_bytes(html.encode("utf-8"))
+    print(f"docs/index.html -> v{v} (commitealo junto con la version)")
+
+
 def release(notes):
     v = version()
+    bump_site(v)
     key = serialization.load_pem_private_key(KEY.read_bytes(), None)
     plugin = (ROOT / "build" / "bt360.xex").read_bytes()
     manager = (ROOT / "build" / "bt360_manager.xex").read_bytes()

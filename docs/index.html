@@ -46,7 +46,7 @@
     {"@type":"WebSite","@id":"https://sebastian09781.github.io/Blue360/#web","name":"Blue360","url":"https://sebastian09781.github.io/Blue360/","inLanguage":["es","en","pt"],"publisher":{"@id":"https://sebastian-09781.blogspot.com/#autor"}},
     {"@type":"SoftwareApplication","@id":"https://sebastian09781.github.io/Blue360/#app","name":"Blue360","url":"https://sebastian09781.github.io/Blue360/",
      "description":"Plugin y Manager para Xbox 360 que conecta controles Bluetooth y audífonos A2DP, y reproduce música MP3 en segundo plano, todo desde la Guía Xbox.",
-     "applicationCategory":"UtilitiesApplication","operatingSystem":"Xbox 360 (RGH, JTAG o ABadAvatar, dashboard 17559)","softwareVersion":"3.4.0",
+     "applicationCategory":"UtilitiesApplication","operatingSystem":"Xbox 360 (RGH, JTAG o ABadAvatar, dashboard 17559)","softwareVersion":"3.4.1",
      "downloadUrl":"https://github.com/sebastian09781/Blue360/releases/latest","license":"https://github.com/sebastian09781/Blue360/blob/main/LICENSE.md",
      "image":"https://sebastian09781.github.io/Blue360/img/og-image.jpg","inLanguage":["es","en","pt"],"isAccessibleForFree":true,
      "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},
@@ -2580,7 +2580,7 @@
             <div class="tile tile-hero-main">
               <div>
                 <div class="hero-top-row">
-                  <span class="hero-badge" id="heroBadge">v3.4.0 beta · 17559</span>
+                  <span class="hero-badge" id="heroBadge">v3.4.1 beta · 17559</span>
                 </div>
                 <h1 data-i18n-html="hero_title">
                   <strong>Bluetooth</strong> y música MP3<br />para tu Xbox 360
@@ -3228,7 +3228,7 @@
       </div>
       <div class="dl-toast-kicker" id="dlToastKicker">PREPARANDO EN 3s</div>
       <div class="dl-toast-title" id="dlHeadline">¿Listo para darle vida a tu consola?</div>
-      <div class="dl-file" id="dlToastName">Blue360_v3.4.0.zip</div>
+      <div class="dl-file" id="dlToastName">Blue360_v3.4.1.zip</div>
       <div class="dl-toast-sub" data-i18n="dl_toast_sub">Extrae el ZIP y cópialo en tu Xbox 360.</div>
     </div>
     <div class="dl-screen-hint" id="dlHint">Toca para cancelar</div>
@@ -3848,7 +3848,7 @@ pt: { title: 'Passo 03 · Mixer no Guia', desc: ' · Níveis independentes para 
         if (relRes.ok) {
           const releases = await relRes.json();
           if (Array.isArray(releases) && releases.length) {
-            const latest = releases[0];
+            const latest = releases.find((r) => !r.prerelease) || releases[0];
             if (latest.tag_name) {
               document.getElementById('heroBadge').textContent = `${latest.tag_name} beta · 17559`;
             }
@@ -4522,7 +4522,7 @@ pt: { title: 'Passo 03 · Mixer no Guia', desc: ' · Níveis independentes para 
         if (hintEl) hintEl.textContent = I18N[lang].dl_cancel;
 
         const match = (url || '').match(/([^/]+\.zip)$/i);
-        if (toastName) toastName.textContent = match ? match[1] : 'Blue360_v3.4.0.zip';
+        if (toastName) toastName.textContent = match ? match[1] : 'Blue360_v3.4.1.zip';
 
         let sec = 3;
         if (toast) {
