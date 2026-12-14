@@ -41,6 +41,11 @@ INSTALACION MANUAL (si prefieres hacerlo tu):
      plugin1 = Hdd:\\bt360.xex
    No cargues UsbdSecPatch ni hiddriver360: ya vienen incluidos en Blue360.
 
+ADAPTADOR REALTEK RTL8761BU (p. ej. TP-Link UB600) QUE NO ENCUENTRA NADA:
+   Antes de copiar, ejecuta Apps\\Blue360\\get_realtek_fw.bat en Windows: baja el
+   firmware oficial de Realtek (linux-firmware) a Apps\\Blue360\\rtl_bt. Blue360 no
+   incluye esos archivos por su licencia. Con otros adaptadores no hace falta.
+
 AVISO (BETA): Blue360 esta en beta y puede tener fallos o, en casos raros,
 congelar la consola. No quites el adaptador Bluetooth con un control conectado:
 la consola se congela; apaga los controles antes de sacarlo.
@@ -104,6 +109,7 @@ def release(notes):
         z.writestr("bt360.xex", plugin)
         z.writestr("Apps/Blue360/default.xex", manager)
         z.writestr("Apps/Blue360/bt360.xex", plugin)  # the app installs it by itself (manager/installer.c)
+        z.write(ROOT / "tools" / "get_realtek_fw.bat", "Apps/Blue360/get_realtek_fw.bat")  # fills Apps/Blue360/rtl_bt
         z.writestr("LEEME.txt", LEEME.format(v=v).replace("\n", "\r\n"))
     print(f"Listo en {OUT.relative_to(ROOT)} (v{v}). Publicalo con:")
     print(f'  gh release create v{v} build/release/update.txt build/release/update.sig '

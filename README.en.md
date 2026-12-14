@@ -78,7 +78,7 @@ Some Realtek adapters start fine but find no devices until they get their firmwa
 - `rtl8761bu_fw.bin`
 - `rtl8761bu_config.bin`
 
-On Windows, `tools\get_realtek_fw.bat` downloads and checks both files (plus the licence) into an `rtl_bt` folder for you.
+On Windows, `get_realtek_fw.bat` (in the zip, inside `Apps\Blue360`) downloads and checks both files (plus the licence) into `Apps\Blue360\rtl_bt`: run it before copying the folder to the console.
 
 Copy them, names unchanged, to **`Hdd1:\Apps\Blue360\rtl_bt\`** and restart the console. The plugin loads the firmware at boot (about 2 s; `bt360.log` shows `RTK FW:` lines). Without these files, or with any other adapter, Blue360 works exactly as before.
 
