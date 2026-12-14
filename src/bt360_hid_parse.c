@@ -475,8 +475,18 @@ static BOOL parse_android_no_desc(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD
     return FALSE;
 }
 
+/* Wired PC / Switch-style USB pads (HORI-style descriptor): buttons 5-13 = LB RB LT RT Back Start LS RS Guide and
+ * the face buttons in the vendor's order, mapped by position (bottom = A) as for the Switch Pro and SDL's controller db.
+ * shortcut: only pads with a "Send my controller" report; add VID:PIDs as reports arrive. */
+typedef struct _BT_PC_PAD { uint16_t vid, pid; WORD faces[4]; } BT_PC_PAD;
+static const BT_PC_PAD g_pcPads[] = {
+    { 0x2563u, 0x0575u, { XINPUT_GAMEPAD_Y, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_X } }, /* ShanWan PS3/PC (#75) */
+    { 0x0E6Fu, 0x0180u, { XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_Y } }, /* PDP Faceoff, Switch (#80) */
+};
+
 /* --- Generic HID Parser using BTstack's btstack_hid_parser (8BitDo D-Input / generic BT) --- */
-static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* desc, uint16_t descLen, XINPUT_GAMEPAD* gp, BOOL* guide) {
+static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* desc, uint16_t descLen, XINPUT_GAMEPAD* gp, BOOL* guide,
+                              const WORD* pcFaces) {
     btstack_hid_parser_t parser;
     uint16_t usagePage, usage;
     int32_t  value;
@@ -545,6 +555,20 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
                 if (trig > gp->bLeftTrigger) gp->bLeftTrigger = trig;  /* Brake -> LT */
             } else if (usage == 0xC4u) {
                 if (trig > gp->bRightTrigger) gp->bRightTrigger = trig; /* Accelerator -> RT */
+            }
+        } else if (usagePage == 0x09u && value != 0 && pcFaces != NULL) { /* Buttons, PC / Switch USB order */
+            switch (usage) {
+                case 1u: case 2u: case 3u: case 4u: gp->wButtons |= pcFaces[usage - 1u]; break;
+                case 5u:  gp->wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER; break;
+                case 6u:  gp->wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER; break;
+                case 7u:  gp->bLeftTrigger  = 255u; break;
+                case 8u:  gp->bRightTrigger = 255u; break;
+                case 9u:  gp->wButtons |= XINPUT_GAMEPAD_BACK; break;
+                case 10u: gp->wButtons |= XINPUT_GAMEPAD_START; break;
+                case 11u: gp->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB; break;
+                case 12u: gp->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB; break;
+                case 13u: *guide = TRUE; break;
+                default:  break;
             }
         } else if (usagePage == 0x09u && value != 0) { /* Buttons (standard Android/8BitDo D-Input order) */
             switch (usage) {
@@ -630,8 +654,24 @@ BOOL BtHid_ParseReport(
         case BT_PAD_DS3:         return parse_ds3(report, reportLen, outGamepad, outGuide);
         case BT_PAD_XBOX_BLE:    return parse_xbox_ble(report, reportLen, outGamepad, outGuide);
         case BT_PAD_GENERIC_HID:
-        default:                 return parse_generic_hid(report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide);
+        default:                 return parse_generic_hid(report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide, NULL);
     }
+}
+
+BOOL BtHid_ParseUsbReport(BT360_PAD_TYPE padType, uint16_t vid, uint16_t pid, const uint8_t* report, uint16_t reportLen,
+                          const uint8_t* hidDescriptor, uint16_t hidDescriptorLen, XINPUT_GAMEPAD* outGamepad, BOOL* outGuide) {
+    ULONG i;
+    if (padType == BT_PAD_GENERIC_HID && report != NULL && reportLen != 0 && outGamepad != NULL && outGuide != NULL) {
+        for (i = 0; i < sizeof(g_pcPads) / sizeof(g_pcPads[0]); i++) {
+            if (g_pcPads[i].vid == vid && g_pcPads[i].pid == pid) {
+                memset(outGamepad, 0, sizeof(*outGamepad));
+                *outGuide = FALSE;
+                return parse_generic_hid(report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide,
+                                         g_pcPads[i].faces);
+            }
+        }
+    }
+    return BtHid_ParseReport(padType, report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide);
 }
 
 uint8_t BtHid_ExtractBattery(BT360_PAD_TYPE padType, const uint8_t* report, uint16_t reportLen) {

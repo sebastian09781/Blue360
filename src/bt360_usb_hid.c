@@ -954,7 +954,7 @@ VOID BtUsbHid_TickPassive(VOID) {
                                  (unsigned)rLen, (unsigned)(s->userIndex + 1u));
                 }
                 BtXInput_CaptureReport(s->xinputSlot, localReport, rLen, (dLen > 0) ? s->hidDesc : NULL, dLen);
-                if (BtHid_ParseReport(s->padType, localReport, rLen,
+                if (BtHid_ParseUsbReport(s->padType, s->vid, s->pid, localReport, rLen,
                                       (dLen > 0) ? s->hidDesc : NULL,
                                       dLen, &gp, &guide)) {
                     BtXInput_UpdateState(s->xinputSlot, &gp, guide);

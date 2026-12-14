@@ -35,6 +35,10 @@ BOOL BtHid_ParseReport(
     BOOL*           outGuide
 );
 
+/* Same for wired USB pads: knows the PC / Switch button order of some VID:PIDs (see g_pcPads) */
+BOOL BtHid_ParseUsbReport(BT360_PAD_TYPE padType, uint16_t vid, uint16_t pid, const uint8_t* report, uint16_t reportLen,
+                          const uint8_t* hidDescriptor, uint16_t hidDescriptorLen, XINPUT_GAMEPAD* outGamepad, BOOL* outGuide);
+
 /* Android-mode pads (GameSir, Ipega...) send Home/Back/Menu as Consumer-page keys (0x0C: 0x223/0x224/0x40),
  * usually in their own report ID. Returns the BT_CKEY_* bits held in this report, or BT_CKEY_ABSENT if the
  * report carries none of those keys (then the caller keeps the previous state). Generic HID pads only. */
