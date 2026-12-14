@@ -17,6 +17,7 @@ VOID BtHost_TickPassive(VOID);
 
 /* Returns TRUE when at least one Bluetooth gamepad (Classic or BLE) is connected */
 BOOL BtHost_HasConnectedBtPad(VOID);
+BOOL BtHost_NameRequestBusy(VOID);
 
 /* Returns TRUE only when a Classic BR/EDR gamepad is connected (shares Classic ACL buffers with A2DP) */
 BOOL BtHost_HasConnectedClassicBtPad(VOID);

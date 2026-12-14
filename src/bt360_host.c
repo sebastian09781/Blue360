@@ -551,9 +551,16 @@ static VOID enqueue_rnr(const uint8_t addr[6], uint8_t psrm, uint16_t clkOff) {
     }
 }
 
+/* Realtek RTL8761BU firmware: a Create Connection sent while a Remote Name Request runs never completes and leaves
+ * paging and inquiry dead until the dongle is reset. Audio connects wait for this flag; names wait for connects. */
+BOOL BtHost_NameRequestBusy(VOID) {
+    return g_rnrBusy;
+}
+
 static BOOL pump_next_rnr(VOID) {
     ULONG i;
     if (g_rnrBusy || !g_btstackWorking) return FALSE;
+    if (BtAudio_GetState() == BT360_AUDIO_STATE_CONNECTING) return FALSE;
     for (i = 0; i < 8u; i++) {
         if (g_rnrQueue[i].pending) {
             g_rnrQueue[i].pending = FALSE;
