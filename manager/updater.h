@@ -19,6 +19,7 @@ typedef enum _UPD_STATE {
 
 VOID        Upd_StartCheck(VOID);      /* background: fetch + verify the signed manifest; restartable once finished */
 VOID        Upd_StartInstall(VOID);    /* background: download, verify SHA-256, replace bt360.xex and default.xex */
+VOID        Upd_SetPluginStale(BOOL stale); /* before Upd_StartCheck: the loaded plugin is older than this app */
 UPD_STATE   Upd_GetState(VOID);
 int         Upd_GetProgress(VOID);     /* 0..100 while downloading */
 const char* Upd_NewVersion(VOID);

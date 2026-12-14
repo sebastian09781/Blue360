@@ -7,6 +7,7 @@
  * A tampered connection can at most make the update fail, never install something we did not sign.
  */
 #include "updater.h"
+#include "installer.h"
 #include "update_pubkey.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -34,6 +35,9 @@ static volatile LONG g_progress = 0;
 static char          g_newVer[16];
 static char          g_notes[512];
 static char          g_err[96];
+static BOOL          g_pluginStale;   /* loaded bt360.xex older than this app: the same version is offered again */
+
+VOID Upd_SetPluginStale(BOOL stale) { g_pluginStale = stale; }
 static UPD_FILE      g_plugin, g_manager;
 
 static void upd_log(const char* fmt, ...);
@@ -470,10 +474,14 @@ static DWORD WINAPI check_thread(LPVOID unused) {
             for (p = g_notes; *p; p++) if (*p == '|') *p = '\n';
         }
     }
-    upd_log("Ultima version v%s (plugin=%d app=%d) -> %s", g_newVer, gotP, gotM,
-            ver_newer(g_newVer, BLUE360_VERSION) ? "hay actualizacion" : "al dia");
-    InterlockedExchange(&g_state, (gotP && gotM && g_newVer[0] && ver_newer(g_newVer, BLUE360_VERSION))
-                                  ? UPD_AVAILABLE : UPD_UP_TO_DATE);
+    {
+        BOOL newer  = ver_newer(g_newVer, BLUE360_VERSION);
+        BOOL repair = g_pluginStale && strcmp(g_newVer, BLUE360_VERSION) == 0;
+        upd_log("Ultima version v%s (plugin=%d app=%d) -> %s", g_newVer, gotP, gotM,
+                newer ? "hay actualizacion" : repair ? "plugin viejo cargado: reinstalar" : "al dia");
+        InterlockedExchange(&g_state, (gotP && gotM && g_newVer[0] && (newer || repair))
+                                      ? UPD_AVAILABLE : UPD_UP_TO_DATE);
+    }
     return 0;
 }
 
@@ -530,29 +538,49 @@ static BOOL replace_file(const char* target, const BYTE* data, DWORD len) {
     return write_all(target, data, len);
 }
 
-/* Plugin path as DashLaunch loads it: the launch.ini plugin line that names bt360.xex, else Hdd1:\bt360.xex. */
+/* Plugin path as DashLaunch loads it: the first plugin line naming bt360.xex, launch.ini files read in DashLaunch's
+ * order (USB sticks before the HDD), else Hdd1:\bt360.xex. Until v3.4.0 only Hdd1's launch.ini was read, so a
+ * plugin loaded from a stick was never updated (reports #45, #47, #89). */
 static void find_plugin_path(char* out, size_t outSize) {
-    FILE* fp = fopen("Hdd1:\\launch.ini", "rb");
+    const char* ini;
     char line[256];
+    int  i, j, k;
     _snprintf_s(out, outSize, _TRUNCATE, "Hdd1:\\bt360.xex");
-    if (fp == NULL) return;
-    while (fgets(line, sizeof(line), fp) != NULL) {
-        char* eq = strchr(line, '=');
-        char* v;
-        size_t n;
-        if (_strnicmp(line, "plugin", 6) != 0 || eq == NULL) continue;
-        v = eq + 1;
-        while (*v == ' ' || *v == '\t') v++;
-        n = strcspn(v, "\r\n");
-        while (n > 0u && (v[n - 1] == ' ' || v[n - 1] == '\t')) n--;
-        v[n] = '\0';
-        if (n < 9u || _stricmp(v + n - 9, "bt360.xex") != 0) continue;
-        /* shortcut: only HDD plugin paths are mapped (Hdd: / Hdd1:), USB-installed plugins keep the default */
-        if (_strnicmp(v, "Hdd:", 4) == 0)       _snprintf_s(out, outSize, _TRUNCATE, "Hdd1:%s", v + 4);
-        else if (_strnicmp(v, "Hdd1:", 5) == 0) _snprintf_s(out, outSize, _TRUNCATE, "%s", v);
-        break;
+    for (i = 0; (ini = Inst_IniPath(i)) != NULL; i++) {
+        FILE* fp = fopen(ini, "rb");
+        if (fp == NULL) continue;
+        while (fgets(line, sizeof(line), fp) != NULL) {
+            char* eq = strchr(line, '=');
+            char* v;
+            size_t n;
+            if (_strnicmp(line, "plugin", 6) != 0 || eq == NULL) continue;
+            v = eq + 1;
+            while (*v == ' ' || *v == '\t') v++;
+            n = strcspn(v, "\r\n");
+            while (n > 0u && (v[n - 1] == ' ' || v[n - 1] == '\t')) n--;
+            v[n] = '\0';
+            if (n < 9u || _stricmp(v + n - 9, "bt360.xex") != 0) continue;
+            fclose(fp);
+            if (_strnicmp(v, "Hdd:", 4) == 0) {
+                _snprintf_s(out, outSize, _TRUNCATE, "Hdd1:%s", v + 4);
+            } else if (_strnicmp(v, "Hdd1:", 5) == 0) {
+                _snprintf_s(out, outSize, _TRUNCATE, "%s", v);
+            } else if (_strnicmp(v, "Usb:", 4) == 0) {
+                /* DashLaunch's Usb: is the first stick found: this launch.ini's stick if the plugin is there,
+                   else any stick that has it, else this launch.ini's stick */
+                k = (_strnicmp(ini, "Usb", 3) == 0) ? ini[3] - '0' : 0;
+                for (j = 0; j < 4; j++) {
+                    _snprintf_s(out, outSize, _TRUNCATE, "Usb%d:%s", (j == 0) ? k : j - 1, v + 4);
+                    if (GetFileAttributesA(out) != (DWORD)-1) break;
+                }
+                if (j == 4) _snprintf_s(out, outSize, _TRUNCATE, "Usb%d:%s", k, v + 4);
+            }
+            /* shortcut: other DashLaunch devices (Mu:, IntMu:, UsbMu:...) are not mounted here and keep Hdd1:\bt360.xex */
+            upd_log("Plugin segun %s: %s -> %s", ini, v, out);
+            return;
+        }
+        fclose(fp);
     }
-    fclose(fp);
 }
 
 static DWORD WINAPI install_thread(LPVOID unused) {

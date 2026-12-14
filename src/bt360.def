@@ -28,3 +28,4 @@ EXPORTS
     Bt360Ipc_GetRawCapture        @26
     Bt360Ipc_MusicCommand         @27
     Bt360Ipc_MusicGetStatus       @28
+    Bt360Ipc_GetVersion           @29

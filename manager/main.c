@@ -47,6 +47,7 @@ typedef BOOL  (*PFN_GET_USB_DIAG)(BT360_IPC_USB_DIAG*);
 typedef BOOL  (*PFN_GET_RAW_CAPTURE)(DWORD, BT360_IPC_RAW_CAPTURE*);
 typedef BOOL  (*PFN_MUSIC_CMD)(DWORD);
 typedef BOOL  (*PFN_MUSIC_STATUS)(BT360_IPC_MUSIC_STATUS*);
+typedef BOOL  (*PFN_GET_VERSION)(char*, DWORD);
 
 typedef struct _BT360_IPC_API {
     BOOL                 loaded;
@@ -78,9 +79,11 @@ typedef struct _BT360_IPC_API {
     PFN_GET_RAW_CAPTURE  GetRawCapture; /* NULL on plugins older than v3.3.0 */
     PFN_MUSIC_CMD        MusicCommand;  /* NULL on plugins without the music prototype */
     PFN_MUSIC_STATUS     MusicGetStatus;
+    PFN_GET_VERSION      GetVersion;    /* NULL on plugins older than v3.4.1 */
 } BT360_IPC_API;
 
 static BT360_IPC_API g_ipc;
+static char g_pluginVer[16];            /* loaded plugin's version, "<3.4.1" when it cannot tell */
 static BT360_IPC_USB_DIAG g_usbDiag;
 static BT360_IPC_MUSIC_STATUS g_music;
 
@@ -581,8 +584,14 @@ static BOOL resolve_ipc(VOID) {
     XexGetProcedureAddress(hMod, BT360_ORD_GET_RAW_CAPTURE,     (PVOID*)&g_ipc.GetRawCapture);
     XexGetProcedureAddress(hMod, BT360_ORD_MUSIC_COMMAND,       (PVOID*)&g_ipc.MusicCommand);
     XexGetProcedureAddress(hMod, BT360_ORD_MUSIC_GET_STATUS,    (PVOID*)&g_ipc.MusicGetStatus);
+    XexGetProcedureAddress(hMod, BT360_ORD_GET_VERSION,         (PVOID*)&g_ipc.GetVersion);
 
     g_ipc.loaded = (g_ipc.GetStatus != NULL) ? TRUE : FALSE;
+    if (g_ipc.GetVersion == NULL || !g_ipc.GetVersion(g_pluginVer, sizeof(g_pluginVer))) {
+        _snprintf_s(g_pluginVer, sizeof(g_pluginVer), _TRUNCATE, "<3.4.1");
+    }
+    /* DashLaunch can keep loading an old copy from another drive: the updater then offers this version again */
+    Upd_SetPluginStale(g_ipc.loaded && strcmp(g_pluginVer, BLUE360_VERSION) != 0);
     return g_ipc.loaded;
 }
 
@@ -2177,10 +2186,10 @@ static DWORD report_build(VOID) {
         }
     }
     _snprintf_s(g_report, sizeof(g_report), _TRUNCATE,
-                "Blue360 report\nversion: %s\ndongle: %s\nplugin: %s\nadapter_ready: %s\nstack_working: %s\n"
+                "Blue360 report\nversion: %s\ndongle: %s\nplugin: %s\nplugin_version: %s\nadapter_ready: %s\nstack_working: %s\n"
                 "usb_rejected: %04X:%04X class %02X/%02X/%02X/%02X\nhci_manufacturer: %u\npaired: %lu\nlang: %d\n"
                 "launch_ini:%s\n\n",
-                BLUE360_VERSION, dongle, g_ipc.loaded ? "si" : "no",
+                BLUE360_VERSION, dongle, g_ipc.loaded ? "si" : "no", g_ipc.loaded ? g_pluginVer : "-",
                 (g_ipc.loaded && g_status.dongleReady) ? "si" : "no",
                 (g_ipc.loaded && g_status.btStackWorking) ? "si" : "no",
                 (unsigned)g_usbDiag.skipVid, (unsigned)g_usbDiag.skipPid,
@@ -2636,7 +2645,8 @@ static VOID draw_update_modal(VOID) {
     Ui_DrawBorder(mx, my, mw, mh, 2.0f, (s == UPD_FAILED) ? XCOL_RED : XCOL_GREEN);
 
     if (s == UPD_AVAILABLE) {
-        _snprintf_s(title, sizeof(title), _TRUNCATE, L(S_UPD_TITLE_FMT), Upd_NewVersion());
+        _snprintf_s(title, sizeof(title), _TRUNCATE,
+                    L(strcmp(Upd_NewVersion(), BLUE360_VERSION) == 0 ? S_UPD_REPAIR_FMT : S_UPD_TITLE_FMT), Upd_NewVersion());
         Ui_DrawText(UI_FONT_TITLE, mx + 28.0f, my + 24.0f, T->modalText, title);
         Ui_DrawText(UI_FONT_BODY, mx + 28.0f, my + 66.0f, T->modalSub, notes);
         Ui_DrawXboxBtn(mx + 28.0f, my + mh - 56.0f, 26.0f, "A", XCOL_LIME);

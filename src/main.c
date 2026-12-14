@@ -9,7 +9,16 @@
 #include "hci_transport_xb360.h"
 #include "btstack_port_xb360.h"
 
-#define BT360_VERSION_STR "3.0.0-custom-offline"
+#include "../manager/updater.h"   /* BLUE360_VERSION: one number for the plugin and the Manager */
+#include <string.h>
+
+/* Ordinal 29 (v3.4.1; older plugins lack it): lets the Manager spot an old plugin DashLaunch still loads. */
+BOOL Bt360Ipc_GetVersion(char* out, DWORD cap) {
+    if (out == NULL || cap == 0u) return FALSE;
+    strncpy(out, BLUE360_VERSION, cap - 1u);
+    out[cap - 1u] = '\0';
+    return TRUE;
+}
 
 static volatile BOOL g_workerRunning    = FALSE;
 static volatile BOOL g_workerEventReady = FALSE;
@@ -47,7 +56,7 @@ static VOID BtWorkerThread(PVOID Param) {
      * so a freeze keeps the lines up to the last few ms */
     h1Trace = BtFile_Exists("\\Device\\Harddisk0\\Partition1\\bt360_h1trace.txt");
     if (h1Trace) BtLog_Printf("H1 TRACE: log a disco en cada pasada (Hdd1:\\bt360_h1trace.txt)");
-    BtLog_Printf("BT360 System Plugin v%s iniciado", BT360_VERSION_STR);
+    BtLog_Printf("BT360 System Plugin v%s iniciado", BLUE360_VERSION);
     if (XboxKrnlVersion != NULL) {
         BtLog_Printf("Kernel Xbox 360: %u.%u.%u.%u",
                      (unsigned)XboxKrnlVersion->Major,

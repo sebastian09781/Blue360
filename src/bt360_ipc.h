@@ -211,6 +211,7 @@ typedef struct _BT360_IPC_RAW_CAPTURE {
 #define BT360_ORD_GET_RAW_CAPTURE     26u
 #define BT360_ORD_MUSIC_COMMAND       27u /* added in the music prototype: older plugins lack it */
 #define BT360_ORD_MUSIC_GET_STATUS    28u /* music prototype too */
+#define BT360_ORD_GET_VERSION         29u /* added in v3.4.1: older plugins lack it */
 
 /* Music folder player commands (ordinal 27). The folder lives in Hdd1:\bt360_music.cfg (text, e.g. Hdd1:\Music). */
 #define BT360_MUSIC_PLAY              1u  /* scan the folder and play it from the first song */
@@ -279,6 +280,7 @@ BOOL  Bt360Ipc_GetUsbDiag(BT360_IPC_USB_DIAG* outDiag);
 BOOL  Bt360Ipc_GetRawCapture(DWORD userIndex, BT360_IPC_RAW_CAPTURE* outCapture);
 BOOL  Bt360Ipc_MusicCommand(DWORD cmd);
 BOOL  Bt360Ipc_MusicGetStatus(BT360_IPC_MUSIC_STATUS* outStatus);
+BOOL  Bt360Ipc_GetVersion(char* out, DWORD cap);   /* BLUE360_VERSION of the loaded plugin */
 
 #ifdef __cplusplus
 }

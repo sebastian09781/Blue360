@@ -281,6 +281,7 @@
     X(S_T_LOG_SAVING,     "Guardando registro en USB", "Saving log to USB", "Salvando registro no pendrive") \
     X(S_T_LOG_OK,        "Registro copiado a la memoria USB", "Log copied to the USB drive", "Registro copiado para o pendrive") \
     X(S_UPD_TITLE_FMT,    "Hay una nueva versión: Blue360 v%s", "A new version is available: Blue360 v%s", "Nova versão disponível: Blue360 v%s") \
+    X(S_UPD_REPAIR_FMT,   "Tu plugin es viejo: reinstalar v%s", "Your plugin is old: reinstall v%s", "Seu plugin é antigo: reinstalar v%s") \
     X(S_UPD_UPDATE,       "Actualizar", "Update", "Atualizar") \
     X(S_UPD_LATER,        "Ahora no", "Not now", "Agora não") \
     X(S_UPD_DL_FMT,       "Descargando actualización... %d%%", "Downloading update... %d%%", "Baixando atualização... %d%%") \
