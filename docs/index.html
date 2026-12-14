@@ -7,9 +7,13 @@
   <meta name="google-site-verification" content="E2c00VI0WPLAkakSAcW56ynpo--Q0TXHFB15dDma9gc" />
   <meta name="description" content="Conecta controles modernos, audífonos Bluetooth y reproduce música MP3 en segundo plano desde la Guía Xbox 360 (RGH / JTAG / ABadAvatar). Creado por Juan Sebastian Rodríguez Casas." />
   <link rel="icon" type="image/png" href="img/icon.png" />
+  <link rel="dns-prefetch" href="https://360sona.com" />
+  <link rel="preconnect" href="https://360sona.com" crossorigin />
+  <link rel="dns-prefetch" href="https://api.github.com" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;600;700&display=swap" rel="stylesheet" />
+  <script>document.documentElement.classList.add('anim-ready');</script>
   <style>
     :root {
       /* Authentic Windows Phone / Xbox 360 Metro Light Palette */
@@ -38,6 +42,7 @@
 
     html {
       scroll-behavior: smooth;
+      overflow-x: clip;
       background: #4c4d4f;
       color: var(--text);
       font-family: 'Segoe UI', 'Open Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -63,7 +68,7 @@
       background-attachment: fixed;
       color: var(--text);
       line-height: 1.45;
-      overflow-x: hidden;
+      overflow-x: clip;
       min-height: 100vh;
     }
 
@@ -169,9 +174,9 @@
     }
 
     /* ── Metro Sections ── */
-    section {
+    main > section {
       padding: 40px 0;
-      scroll-margin-top: 80px;
+      scroll-margin-top: 66px;
     }
 
     .metro-heading {
@@ -326,7 +331,7 @@
       width: 240px;
       height: 300px;
       transform: translate(-50%, -50%);
-      background: radial-gradient(ellipse at center, rgba(34, 197, 94, 0.22) 0%, rgba(255, 255, 255, 0.1) 42%, transparent 72%);
+      background: radial-gradient(ellipse at center, rgba(16, 124, 16, 0.22) 0%, rgba(255, 255, 255, 0.1) 42%, transparent 72%);
       filter: blur(12px);
     }
 
@@ -377,7 +382,7 @@
     .inward-icon.i-bt    { --sx: -125px; --sy: -115px; animation-delay: 0s;    background: rgba(0, 120, 215, 0.92); box-shadow: 0 6px 16px rgba(0, 120, 215, 0.45); }
     .inward-icon.i-pad   { --sx:  130px; --sy: -95px;  animation-delay: 0.95s; background: rgba(16, 124, 16, 0.92); box-shadow: 0 6px 16px rgba(16, 124, 16, 0.45); }
     .inward-icon.i-head  { --sx: -130px; --sy:  90px;  animation-delay: 1.9s;  background: rgba(0, 130, 114, 0.92); box-shadow: 0 6px 16px rgba(0, 130, 114, 0.45); }
-    .inward-icon.i-music { --sx:  125px; --sy:  105px; animation-delay: 2.85s; background: rgba(31, 31, 31, 0.92); border: 1px solid rgba(34, 197, 94, 0.75); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); }
+    .inward-icon.i-music { --sx:  125px; --sy:  105px; animation-delay: 2.85s; background: rgba(31, 31, 31, 0.92); border: 1px solid rgba(22, 156, 22, 0.85); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); }
 
     @keyframes flowToCenter {
       0%   { transform: translate(var(--sx), var(--sy)) scale(1.08); opacity: 0; }
@@ -1080,17 +1085,107 @@
       transform: scale(0.994);
     }
 
-    /* Product photo on a soft white stage with a green label along the bottom edge */
+    /* Product photo on a soft white stage (front) <-> Recommended Metro highlight (back) */
     .ct-visual {
       position: relative;
+      min-height: 236px;
+      perspective: 900px;
+    }
+
+    .ct-flip-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      transition: transform 0.72s cubic-bezier(0.42, 0, 0.2, 1);
+    }
+
+    .compat-tile.flip-x.is-flipped .ct-flip-inner {
+      transform: rotateX(180deg);
+    }
+
+    .compat-tile.flip-y.is-flipped .ct-flip-inner {
+      transform: rotateY(180deg);
+    }
+
+    .ct-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      overflow: hidden;
+    }
+
+    .ct-face-front {
       background: radial-gradient(ellipse at 50% 36%, #ffffff 0%, #f2f5f2 52%, #dde5dd 100%);
       color: #ffffff;
       padding: 12px 10px 42px;
-      min-height: 216px;
       display: flex;
       align-items: center;
       justify-content: center;
-      overflow: hidden;
+    }
+
+    .ct-face-back {
+      padding: 16px 14px;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--metro-green);
+    }
+
+    .compat-tile.flip-x .ct-face-back {
+      transform: rotateX(180deg);
+    }
+
+    .compat-tile.flip-y .ct-face-back {
+      transform: rotateY(180deg);
+    }
+
+    .ct-face-back.ct-b-green { background: var(--metro-green); }
+    .ct-face-back.ct-b-deep  { background: var(--metro-green-dark); }
+    .ct-face-back.ct-b-dark  { background: var(--metro-dark); }
+    .ct-face-back.ct-b-teal  { background: var(--metro-teal); }
+
+    .ct-back-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .ct-back-kicker {
+      font-size: 0.64rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: rgba(0, 0, 0, 0.24);
+      padding: 2px 7px;
+      color: #ffffff;
+    }
+
+    .ct-back-main strong {
+      display: block;
+      font-size: 1.05rem;
+      font-weight: 600;
+      line-height: 1.18;
+      margin-bottom: 5px;
+      color: #ffffff;
+    }
+
+    .ct-back-main p {
+      font-size: 0.76rem;
+      line-height: 1.38;
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    .ct-back-foot {
+      font-size: 0.68rem;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.8);
+      border-top: 1px solid rgba(255, 255, 255, 0.22);
+      padding-top: 7px;
     }
 
     .ct-photo {
@@ -1099,7 +1194,7 @@
       width: auto;
       height: auto;
       max-width: 100%;
-      max-height: 164px;
+      max-height: 170px;
       object-fit: contain;
       filter: drop-shadow(0 9px 8px rgba(0, 0, 0, 0.28));
       transition: transform 0.22s ease;
@@ -1127,11 +1222,11 @@
     }
 
     .ct-body {
-      padding: 16px 18px 15px;
+      padding: 15px 18px 13px;
       display: flex;
       flex-direction: column;
-      justify-content: center;
-      gap: 10px;
+      justify-content: space-between;
+      gap: 9px;
       min-width: 0;
     }
 
@@ -1171,40 +1266,56 @@
 
     .ct-rows li {
       display: flex;
-      align-items: center;
-      gap: 8px;
+      align-items: baseline;
+      gap: 10px;
       line-height: 1.35;
     }
 
+    /* Metro: flat text label, no box. Fixed column keeps the rows aligned. */
     .ct-pill {
       font-size: 0.63rem;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
-      padding: 2px 6px;
+      letter-spacing: 0.08em;
       flex-shrink: 0;
-      min-width: 68px;
-      text-align: center;
+      min-width: 72px;
+      text-align: left;
+      color: var(--text-muted);
     }
 
     .ct-pill.ok {
-      background: #e8f5e9;
-      color: #0e6b0e;
-    }
-
-    .ct-pill.sup {
-      background: #eef2f6;
-      color: #334155;
-    }
-
-    .ct-pill.tip {
-      background: #f3f3f3;
-      color: #555555;
+      color: var(--metro-green);
     }
 
     .ct-rows strong {
       color: var(--text);
       font-weight: 600;
+    }
+
+    .ct-search-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding-top: 8px;
+      margin-top: 2px;
+      border-top: 1px solid #eaeaea;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--metro-green);
+      transition: color 0.14s ease;
+    }
+
+    .ct-search-link:hover {
+      color: var(--metro-green-dark);
+      text-decoration: underline;
+    }
+
+    .ct-search-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
 
     /* ── Creator & Support Block with Dedicated 360sona 3D Avatar ── */
@@ -1416,7 +1527,7 @@
     }
 
     .wp-credit a:hover {
-      color: #86efac;
+      color: #bfe8bf;
     }
 
     /* Exact WP8 Rectangular White-Outlined Buttons + Circular Icon Buttons */
@@ -1537,7 +1648,7 @@
     }
 
     .wp-menu-list a:hover {
-      color: #86efac;
+      color: #bfe8bf;
     }
 
     .wp-menu-meta {
@@ -1547,7 +1658,328 @@
       text-transform: none !important;
     }
 
-    /* ── Responsive ── */
+    /* ── 3D Avatar Smooth Loader & GPU Optimization ── */
+    .avatar-loader {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2.5px solid rgba(255, 255, 255, 0.18);
+      border-top-color: var(--metro-green-light);
+      animation: metroSpin 0.85s linear infinite;
+      pointer-events: none;
+      z-index: 3;
+      transition: opacity 0.32s ease;
+    }
+
+    @keyframes metroSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    [data-avatar-stage] iframe {
+      opacity: 0;
+      transition: opacity 0.45s ease;
+    }
+
+    [data-avatar-stage].is-loaded iframe {
+      opacity: 1;
+    }
+
+    [data-avatar-stage].is-loaded .avatar-loader {
+      opacity: 0;
+    }
+
+    /* Pause off-screen Hero GPU animations while viewing lower sections */
+    .fx-paused .bt-ring,
+    .fx-paused .inward-icon {
+      animation-play-state: paused !important;
+    }
+
+    /* ── Orchestrated Scroll Reveal Choreography (Metro Turnstile Slide) ── */
+    .anim-ready .metro-heading,
+    .anim-ready .hero-avatar-stage,
+    .anim-ready .tile-hero-main,
+    .anim-ready .live-tile-3d,
+    .anim-ready .step-metro-tile,
+    .anim-ready .showcase-frame,
+    .anim-ready .features-main-col,
+    .anim-ready .feat-avatar-stage,
+    .anim-ready .feat-slider-bar,
+    .anim-ready .compat-tile,
+    .anim-ready .support-avatar-stage,
+    .anim-ready .creator-info-tile,
+    .anim-ready .creator-action-tile {
+      transition:
+        opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+        outline-color 0.14s ease,
+        filter 0.14s ease,
+        background 0.14s ease,
+        border-color 0.14s ease;
+    }
+
+    .anim-ready :where(section:not(.is-inview)) .metro-heading {
+      opacity: 0;
+      transform: translateY(18px);
+    }
+
+    .anim-ready :where(#que-es:not(.is-inview)) .hero-avatar-stage {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+
+    .anim-ready :where(#que-es:not(.is-inview)) .tile-hero-main {
+      opacity: 0;
+      transform: translateX(22px);
+    }
+
+    .anim-ready :where(#que-es:not(.is-inview)) .live-tile-3d {
+      opacity: 0;
+      transform: translateY(18px);
+    }
+
+    .anim-ready :where(#instalar:not(.is-inview)) .step-metro-tile {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+
+    .anim-ready :where(#instalar:not(.is-inview)) .showcase-frame {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+
+    .anim-ready :where(#funciones:not(.is-inview)) .features-main-col {
+      opacity: 0;
+      transform: translateX(-22px);
+    }
+
+    .anim-ready :where(#funciones:not(.is-inview)) .feat-avatar-stage {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+
+    .anim-ready :where(#funciones:not(.is-inview)) .feat-slider-bar {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+
+    .anim-ready :where(#compatibilidad:not(.is-inview)) .compat-tile {
+      opacity: 0;
+      transform: translateY(22px);
+    }
+
+    .anim-ready :where(#apoyar:not(.is-inview)) .support-avatar-stage {
+      opacity: 0;
+      transform: translateX(-22px);
+    }
+
+    .anim-ready :where(#apoyar:not(.is-inview)) .creator-info-tile {
+      opacity: 0;
+      transform: translateX(22px);
+    }
+
+    .anim-ready :where(#apoyar:not(.is-inview)) .creator-action-tile {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+
+    /* Stagger delays during reveal (cleared on .revealed so hover stays instant) */
+    .anim-ready section.is-inview:not(.revealed) .tile-hero-main { transition-delay: 0.06s; }
+    .anim-ready section.is-inview:not(.revealed) .live-tile-3d:nth-child(1) { transition-delay: 0.14s; }
+    .anim-ready section.is-inview:not(.revealed) .live-tile-3d:nth-child(2) { transition-delay: 0.22s; }
+
+    .anim-ready section.is-inview:not(.revealed) .step-metro-tile:nth-child(1) { transition-delay: 0.07s; }
+    .anim-ready section.is-inview:not(.revealed) .step-metro-tile:nth-child(2) { transition-delay: 0.14s; }
+    .anim-ready section.is-inview:not(.revealed) .step-metro-tile:nth-child(3) { transition-delay: 0.21s; }
+    .anim-ready section.is-inview:not(.revealed) .showcase-frame { transition-delay: 0.25s; }
+
+    .anim-ready section.is-inview:not(.revealed) .features-main-col { transition-delay: 0.08s; }
+    .anim-ready section.is-inview:not(.revealed) .feat-avatar-stage { transition-delay: 0.14s; }
+    .anim-ready section.is-inview:not(.revealed) .feat-slider-bar { transition-delay: 0.22s; }
+
+    .anim-ready section.is-inview:not(.revealed) .compat-tile:nth-child(1) { transition-delay: 0.06s; }
+    .anim-ready section.is-inview:not(.revealed) .compat-tile:nth-child(2) { transition-delay: 0.13s; }
+    .anim-ready section.is-inview:not(.revealed) .compat-tile:nth-child(3) { transition-delay: 0.20s; }
+    .anim-ready section.is-inview:not(.revealed) .compat-tile:nth-child(4) { transition-delay: 0.27s; }
+
+    .anim-ready section.is-inview:not(.revealed) .support-avatar-stage { transition-delay: 0.07s; }
+    .anim-ready section.is-inview:not(.revealed) .creator-info-tile { transition-delay: 0.12s; }
+    .anim-ready section.is-inview:not(.revealed) .creator-action-tile:nth-child(1) { transition-delay: 0.18s; }
+    .anim-ready section.is-inview:not(.revealed) .creator-action-tile:nth-child(2) { transition-delay: 0.24s; }
+    .anim-ready section.is-inview:not(.revealed) .creator-action-tile:nth-child(3) { transition-delay: 0.30s; }
+    .anim-ready section.is-inview:not(.revealed) .creator-action-tile:nth-child(4) { transition-delay: 0.36s; }
+
+    /* ── Metro Section Navigation Rail (right edge on wide screens) ── */
+    .chapter-rail {
+      position: fixed;
+      right: 18px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 45;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .chapter-dot {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: transparent;
+      border: none;
+      padding: 4px 0;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .chapter-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: lowercase;
+      color: #ffffff;
+      background: rgba(20, 20, 20, 0.86);
+      padding: 3px 9px;
+      opacity: 0;
+      transform: translateX(6px);
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    .chapter-dot:hover .chapter-label,
+    .chapter-dot.active .chapter-label {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    .chapter-dot:not(:hover) .chapter-label {
+      opacity: 0;
+    }
+
+    .chapter-bar {
+      width: 14px;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.36);
+      transition: width 0.2s ease, background 0.2s ease;
+    }
+
+    .chapter-dot:hover .chapter-bar {
+      width: 20px;
+      background: rgba(255, 255, 255, 0.8);
+    }
+
+    .chapter-dot.active .chapter-bar {
+      width: 26px;
+      background: var(--metro-green-light);
+    }
+
+    @media (max-width: 1220px) {
+      .chapter-rail { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; scroll-snap-type: none; }
+      .anim-ready :where(section:not(.is-inview)) * { opacity: 1 !important; transform: none !important; }
+      .bt-ring, .inward-icon, .avatar-loader { animation: none !important; }
+    }
+
+    /* ── Responsive (Tablet & Mobile) ── */
+    .mob-menu-btn,
+    .mobile-nav-drawer {
+      display: none;
+    }
+
+    @media (max-width: 960px) {
+      body {
+        background-attachment: scroll;
+      }
+
+      header {
+        background: rgba(76, 77, 79, 0.96);
+        padding: 12px 0 10px;
+      }
+
+      .nav-bar {
+        grid-template-columns: auto 1fr;
+      }
+
+      .pivot-ribbon {
+        display: none;
+      }
+
+      .mob-menu-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 28px;
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        color: #ffffff;
+        cursor: pointer;
+        transition: background 0.14s ease, border-color 0.14s ease;
+      }
+
+      .mob-menu-btn:hover,
+      .mob-menu-btn[aria-expanded="true"] {
+        background: var(--metro-green);
+        border-color: var(--metro-green);
+      }
+
+      .mobile-nav-drawer {
+        display: block;
+        max-height: 0;
+        overflow: hidden;
+        background: #f3f3f3;
+        transition: max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1), margin-top 0.2s ease;
+      }
+
+      .mobile-nav-drawer.open {
+        max-height: 320px;
+        margin-top: 10px;
+        border-top: 2px solid var(--metro-green);
+        box-shadow: 0 14px 28px rgba(0, 0, 0, 0.28);
+      }
+
+      .mobile-nav-list {
+        list-style: none;
+        padding: 8px 0 12px;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .mobile-nav-list a {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 4px 11px 12px;
+        font-size: 1.08rem;
+        font-weight: 300;
+        text-transform: lowercase;
+        color: var(--text);
+        border-left: 3px solid transparent;
+        transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+      }
+
+      .mobile-nav-list a + a {
+        border-top: 1px solid var(--border);
+      }
+
+      /* Selected row = solid Xbox green with white text, like the console's menu */
+      .mobile-nav-list a.active {
+        color: #ffffff;
+        font-weight: 600;
+        border-left-color: var(--metro-green-dark);
+        background: var(--metro-green);
+      }
+
+      main > section {
+        scroll-margin-top: 64px;
+      }
+    }
+
     @media (max-width: 900px) {
       .start-mosaic,
       .steps-metro-row,
@@ -1558,15 +1990,58 @@
         grid-template-columns: 1fr;
       }
 
+      .hero-right-col {
+        order: -1;
+        height: auto;
+      }
+
+      .hero-avatar-stage {
+        margin: 0 auto;
+        width: 100%;
+        max-width: 320px;
+        height: 390px;
+        overflow: hidden;
+      }
+
+      .hero-iframe-clip {
+        height: 390px;
+      }
+
+      .hero-avatar-stage iframe {
+        width: 320px;
+        height: 465px;
+        transform: translate(0, 22px) scale(1.22);
+        clip-path: inset(0 0 42px 0);
+      }
+
+      .bt-ring {
+        bottom: 26px;
+        width: 170px;
+        height: 170px;
+      }
+
       .features-main-col,
       .feat-avatar-stage {
         grid-column: auto;
       }
 
       .feat-avatar-stage {
-        height: 390px;
-        max-width: 345px;
-        margin: 8px auto 0;
+        height: 295px;
+        width: 100%;
+        max-width: 320px;
+        margin: 6px auto 0;
+        overflow: hidden;
+      }
+
+      .feat-iframe-clip {
+        height: 295px;
+      }
+
+      .feat-iframe-clip iframe {
+        width: 320px;
+        height: 375px;
+        transform: translate(0, -10px) scale(1.06);
+        clip-path: inset(0 0 42px 0);
       }
 
       .compat-grid {
@@ -1577,12 +2052,24 @@
         flex: 0 0 calc((100% - var(--tile-gap)) / 2);
       }
 
-      .hero-right-col {
-        height: auto;
+      .showcase-aside {
+        border-left: none;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        gap: 14px;
       }
 
-      .hero-avatar-stage {
+      .support-avatar-stage {
+        height: 280px;
+        max-width: 320px;
         margin: 0 auto;
+        overflow: hidden;
+      }
+
+      .support-avatar-stage iframe {
+        width: 320px;
+        height: 420px;
+        transform: translate(20px, -12px) scale(1.06);
+        clip-path: inset(0 0 44px 0);
       }
 
       .sona-tile {
@@ -1595,37 +2082,337 @@
         grid-template-columns: 1fr;
       }
 
-      .nav-bar {
-        grid-template-columns: auto 1fr;
-      }
-
-      .pivot-ribbon {
-        display: none;
-      }
+      /* Mobile app bar: actions fill one full-width row, credit centered below with the "..." at the right */
+      footer { padding-bottom: env(safe-area-inset-bottom, 0); }
 
       .wp-appbar {
-        grid-template-columns: 1fr auto;
-      }
-
-      .wp-credit {
-        grid-column: 1 / -1;
-        text-align: center;
-        order: 3;
+        grid-template-columns: 44px 1fr 44px;
+        grid-template-areas:
+          "act  act  act"
+          ".    cred more";
+        row-gap: 10px;
+        padding: 16px 0 12px;
       }
 
       .wp-actions {
-        gap: 18px;
+        grid-area: act;
+        display: grid;
+        grid-template-columns: 1fr 1fr 40px 40px;
+        gap: 10px;
+        justify-content: stretch;
+      }
+
+      .wp-credit {
+        grid-area: cred;
+        text-align: center;
+        align-items: center;
+        order: 0;
+      }
+
+      .wp-more {
+        grid-area: more;
+        align-self: center;
+        justify-self: end;
+        min-width: 44px;
+        min-height: 44px;
+        justify-content: center;
+        padding: 0;
+      }
+
+      .wp-rect-btn {
+        min-width: 0;
+        width: 100%;
+        height: 40px;
+        padding: 0 8px;
+        font-size: 0.9rem;
+      }
+
+      .wp-circle-btn {
+        width: 40px;
+        height: 40px;
       }
     }
 
     @media (max-width: 560px) {
-      section { padding: 20px 0; }
+      .container { padding: 0 14px; }
+      main > section { padding: 24px 0; scroll-margin-top: 62px; }
+      .metro-heading { margin-bottom: 14px; }
+      .tile-hero-main { padding: 20px 18px 18px; min-height: auto; }
+      .hero-cta-row { gap: 8px; }
+      .hero-dl-btn, .hero-sec-btn { padding: 9px 14px; font-size: 0.85rem; }
+      .hero-live-row { height: 132px; gap: 8px; }
+      .live-tile-face { padding: 12px 12px; }
+      .stat-big { font-size: 1.85rem; }
+      .tile-label { font-size: 0.72rem; }
+      .step-metro-tile { padding: 14px 15px; }
+      .showcase-aside { padding: 16px 16px 14px; }
+      .aside-btn { width: 38px; height: 38px; }
       .feat-tile { flex: 0 0 100%; }
       .compat-grid { grid-template-columns: 1fr; }
       .compat-tile { grid-template-columns: 1fr; }
-      .ct-visual { min-height: 210px; }
-      .tile-hero-main { padding: 22px 20px; min-height: auto; }
+      .ct-visual { min-height: 196px; }
+      .ct-face-front { padding: 10px 10px 38px; }
+      .ct-photo { max-height: 142px; }
+      .ct-body { padding: 14px 15px 13px; }
+      .creator-info-tile { padding: 20px 18px 18px; gap: 14px; }
+      .creator-action-tile { min-height: 86px; padding: 13px 14px; }
       .carousel-meta { flex-direction: column; gap: 2px; }
+      .wp-actions { gap: 8px; }
+      .wp-rect-btn { font-size: 0.84rem; }
+      .wp-credit { font-size: 0.78rem; }
+    }
+
+    /* ── Spectacular Xbox 360 Download Celebration FX ── */
+    .dl-fx-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9999;
+      overflow: hidden;
+    }
+
+    .dl-shockwave {
+      position: fixed;
+      width: 64px;
+      height: 64px;
+      margin-left: -32px;
+      margin-top: -32px;
+      border-radius: 50%;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 18px rgba(255, 255, 255, 0.5);
+      transform: scale(0.15);
+      opacity: 0.95;
+      animation: dlWave 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .dl-shockwave.w-white {
+      border-color: rgba(255, 255, 255, 0.9);
+      box-shadow: 0 0 20px rgba(255, 255, 255, 0.65);
+    }
+
+    @keyframes dlWave {
+      0%   { transform: scale(0.18); opacity: 0.98; }
+      100% { transform: scale(6.2);  opacity: 0; }
+    }
+
+    .dl-spark {
+      position: fixed;
+      width: var(--sz, 8px);
+      height: var(--sz, 8px);
+      margin-left: calc(var(--sz, 8px) / -2);
+      margin-top: calc(var(--sz, 8px) / -2);
+      background: var(--clr, #ffffff);
+      box-shadow: 0 0 10px var(--clr, #ffffff);
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+      animation: dlBurst var(--dur, 0.85s) cubic-bezier(0.12, 0.85, 0.22, 1) forwards;
+    }
+
+    @keyframes dlBurst {
+      0%   { transform: translate3d(0, 0, 0) scale(1.15) rotate(0deg); opacity: 1; }
+      72%  { opacity: 0.92; }
+      100% { transform: translate3d(var(--tx, 80px), var(--ty, -80px), 0) scale(0.15) rotate(var(--rot, 160deg)); opacity: 0; }
+    }
+
+    .hero-dl-btn.is-launched {
+      background: var(--metro-green-dark) !important;
+      border-color: #ffffff !important;
+      color: #ffffff !important;
+      transform: scale(1.03);
+    }
+
+    /* Full-screen Xbox 360 green countdown takeover (grows out of the clicked button) */
+    .dl-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 9998;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 24px;
+      color: #ffffff;
+      background:
+        radial-gradient(ellipse at 50% 40%, #1b9c1b 0%, #107c10 48%, #07490a 100%);
+      clip-path: circle(0 at var(--ox, 50%) var(--oy, 50%));
+      visibility: hidden;
+      pointer-events: none;
+      cursor: pointer;
+      transition: clip-path 0.55s cubic-bezier(0.55, 0, 0.8, 0.4), visibility 0s linear 0.55s;
+    }
+
+    .dl-screen.show {
+      clip-path: circle(150vmax at var(--ox, 50%) var(--oy, 50%));
+      visibility: visible;
+      pointer-events: auto;
+      transition: clip-path 0.75s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s;
+    }
+
+    /* Soft light rings pulsing outward, like the console's ring of light */
+    .dl-screen::before,
+    .dl-screen::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: min(70vmin, 520px);
+      height: min(70vmin, 520px);
+      margin: calc(min(70vmin, 520px) / -2) 0 0 calc(min(70vmin, 520px) / -2);
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .dl-screen.show::before { animation: dlRingOut 1s ease-out 0.35s infinite; }
+    .dl-screen.show::after  { animation: dlRingOut 1s ease-out 0.85s infinite; }
+
+    @keyframes dlRingOut {
+      0%   { transform: scale(0.7); opacity: 0.55; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+
+    .dl-screen-inner {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      max-width: 520px;
+    }
+
+    .dl-orb {
+      position: relative;
+      width: min(54vmin, 300px);
+      height: min(54vmin, 300px);
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+    }
+
+    .dl-ring-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+    }
+
+    .dl-ring-bg {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.2);
+      stroke-width: 1.2;
+    }
+
+    .dl-ring-arc {
+      fill: none;
+      stroke: #ffffff;
+      stroke-width: 1.6;
+      stroke-linecap: butt;
+      stroke-dasharray: 163.4;
+      stroke-dashoffset: 0;
+      transition: stroke-dashoffset 3s linear;
+    }
+
+    .dl-count-num {
+      position: relative;
+      z-index: 2;
+      font-size: min(34vmin, 190px);
+      font-weight: 200;
+      color: #ffffff;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      transition: transform 0.22s cubic-bezier(0.2, 1.4, 0.4, 1);
+    }
+
+    .dl-count-num.pop {
+      transform: scale(1.22);
+    }
+
+    .dl-toast-kicker {
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.82);
+    }
+
+    .dl-toast-title {
+      font-size: clamp(1.5rem, 5vw, 2.4rem);
+      font-weight: 300;
+      color: #ffffff;
+      line-height: 1.15;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .dl-toast-title {
+      min-height: 2.3em; /* two lines reserved so the ring doesn't jump between story beats */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .dl-toast-title.beat {
+      animation: dlLine 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    @keyframes dlLine {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: none; }
+    }
+
+    .dl-file {
+      margin-top: 10px;
+      padding: 4px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: #ffffff;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+    }
+
+    .dl-toast-sub {
+      font-size: 1rem;
+      color: rgba(255, 255, 255, 0.85);
+      line-height: 1.4;
+      margin-top: 4px;
+    }
+
+    .dl-screen-hint {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 22px;
+      font-size: 0.78rem;
+      letter-spacing: 0.06em;
+      color: rgba(255, 255, 255, 0.6);
+    }
+
+    .dl-prog-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .dl-prog-fill {
+      width: 0%;
+      height: 100%;
+      background: #ffffff;
+      transition: width 3s linear;
+    }
+
+    .dl-screen.show .dl-prog-fill {
+      width: 100%;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .dl-shockwave, .dl-spark, .dl-screen::before, .dl-screen::after { animation: none !important; }
+      .dl-screen, .dl-screen.show { transition: none; }
     }
   </style>
 </head>
@@ -1649,21 +2436,65 @@
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
           <span>GitHub</span>
         </a>
+        <button id="soundToggle" class="metro-ctrl" type="button" aria-label="Sonidos de interfaz" aria-pressed="true" title="Sonidos Xbox">
+          <svg id="sndOnIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <svg id="sndOffIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;opacity:0.65"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        </button>
         <button id="langToggle" class="metro-ctrl" type="button" aria-label="Cambiar idioma">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
           <span id="langLabel">EN</span>
         </button>
+        <button id="mobileNavBtn" class="mob-menu-btn" type="button" aria-label="Menú" aria-expanded="false" aria-controls="mobileNavDrawer">
+          <svg id="mobMenuBars" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          <svg id="mobMenuClose" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="display:none"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
     </div>
+
+    <nav id="mobileNavDrawer" class="mobile-nav-drawer" aria-label="Menú móvil">
+      <div class="container">
+        <div class="mobile-nav-list">
+          <a href="#que-es" class="active" data-section="que-es" data-i18n="nav_what">qué es</a>
+          <a href="#instalar" data-section="instalar" data-i18n="nav_install">cómo instalarlo</a>
+          <a href="#funciones" data-section="funciones" data-i18n="nav_features">funciones</a>
+          <a href="#compatibilidad" data-section="compatibilidad" data-i18n="nav_compat">compatibilidad</a>
+          <a href="#apoyar" data-section="apoyar" data-i18n="nav_support">cómo apoyar</a>
+        </div>
+      </div>
+    </nav>
   </header>
+
+  <nav class="chapter-rail" aria-label="Secciones">
+    <button type="button" class="chapter-dot active" data-target="que-es">
+      <span class="chapter-label" data-i18n="nav_what">qué es</span>
+      <span class="chapter-bar"></span>
+    </button>
+    <button type="button" class="chapter-dot" data-target="instalar">
+      <span class="chapter-label" data-i18n="nav_install">cómo instalarlo</span>
+      <span class="chapter-bar"></span>
+    </button>
+    <button type="button" class="chapter-dot" data-target="funciones">
+      <span class="chapter-label" data-i18n="nav_features">funciones</span>
+      <span class="chapter-bar"></span>
+    </button>
+    <button type="button" class="chapter-dot" data-target="compatibilidad">
+      <span class="chapter-label" data-i18n="nav_compat">compatibilidad</span>
+      <span class="chapter-bar"></span>
+    </button>
+    <button type="button" class="chapter-dot" data-target="apoyar">
+      <span class="chapter-label" data-i18n="nav_support">cómo apoyar</span>
+      <span class="chapter-bar"></span>
+    </button>
+  </nav>
 
   <main>
     <!-- Hero: Live 3D 360sona Avatar + Xbox Metro Live Tiles -->
-    <section id="que-es">
+    <section id="que-es" class="is-inview revealed">
       <div class="container">
         <div class="start-mosaic">
           <!-- Left: Live 3D Interactive Xbox 360 Avatar with Bluetooth Signal FX -->
-          <div class="hero-avatar-stage">
+          <div class="hero-avatar-stage" data-avatar-stage="hero">
+            <span class="avatar-loader" aria-hidden="true"></span>
             <div class="bt-fx-layer" aria-hidden="true">
               <span class="bt-ring"></span>
               <span class="bt-ring r2"></span>
@@ -1963,16 +2794,17 @@
             </div>
           </div>
 
-          <div class="feat-avatar-stage" aria-hidden="true">
+          <div class="feat-avatar-stage" data-avatar-stage="funciones" aria-hidden="true">
+            <span class="avatar-loader" aria-hidden="true"></span>
             <div class="feat-iframe-clip">
               <iframe
-                src="https://360sona.com/w/k_ihfrCu9nDnSx0CuDTko"
+                id="avatarFuncIframe"
+                data-src="https://360sona.com/w/k_ihfrCu9nDnSx0CuDTko"
                 width="360"
                 height="430"
                 style="border:0;background:transparent"
                 allowtransparency="true"
-                title="Avatar 3D en Funciones — Juan Sebastian Rodríguez Casas"
-                loading="lazy"></iframe>
+                title="Avatar 3D en Funciones — Juan Sebastian Rodríguez Casas"></iframe>
             </div>
           </div>
         </div>
@@ -1992,111 +2824,206 @@
         </div>
 
         <div class="compat-grid">
-          <article class="compat-tile">
+          <article class="compat-tile flip-y" data-live-interval="6400" data-live-delay="2200">
             <div class="ct-visual">
-              <img class="ct-photo" src="img/compat_console.webp" alt="" width="362" height="460" loading="lazy" />
-              <span class="ct-badge">17559</span>
+              <div class="ct-flip-inner">
+                <div class="ct-face ct-face-front">
+                  <img class="ct-photo" src="img/compat_console.webp" alt="" width="362" height="460" loading="lazy" />
+                  <span class="ct-badge">17559</span>
+                </div>
+                <div class="ct-face ct-face-back ct-b-green">
+                  <div class="ct-back-top">
+                    <span class="ct-back-kicker" data-i18n="pill_rec">Ideal</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 8.5c2 1.8 5 1.8 7 0"/><path d="M8.5 15.5c2-1.8 5-1.8 7 0"/><circle cx="12" cy="12" r="2.2"/></svg>
+                  </div>
+                  <div class="ct-back-main">
+                    <strong data-i18n="cb1_t">RGH · ABadAvatar</strong>
+                    <p data-i18n="cb1_d">Probado en Xbox 360 Slim con kernel 17559 y DashLaunch.</p>
+                  </div>
+                  <div class="ct-back-foot" data-i18n="cb1_f">Auto-instala bt360.xex sin conflictos</div>
+                </div>
+              </div>
             </div>
             <div class="ct-body">
-              <div class="ct-head">
-                <h3 data-i18n="c1_t">Consola Xbox 360</h3>
-                <span class="ct-kicker" data-i18n="c1_k">Sistema</span>
+              <div>
+                <div class="ct-head">
+                  <h3 data-i18n="c1_t">Consola Xbox 360</h3>
+                  <span class="ct-kicker" data-i18n="c1_k">Sistema</span>
+                </div>
+                <ul class="ct-rows">
+                  <li>
+                    <span class="ct-pill ok" data-i18n="pill_ok">Probado</span>
+                    <span data-i18n-html="c1_r1"><strong>RGH y ABadAvatar</strong> (probado en Slim)</span>
+                  </li>
+                  <li>
+                    <span class="ct-pill sup" data-i18n="pill_sup">Soporte</span>
+                    <span data-i18n-html="c1_r2"><strong>JTAG</strong> en modelos Phat, Slim y E</span>
+                  </li>
+                  <li>
+                    <span class="ct-pill tip" data-i18n="pill_req">Requisito</span>
+                    <span data-i18n-html="c1_r3"><strong>Dashboard 17559</strong> + DashLaunch</span>
+                  </li>
+                </ul>
               </div>
-              <ul class="ct-rows">
-                <li>
-                  <span class="ct-pill ok" data-i18n="pill_ok">Probado</span>
-                  <span data-i18n-html="c1_r1"><strong>RGH y ABadAvatar</strong> (Xbox 360 Slim)</span>
-                </li>
-                <li>
-                  <span class="ct-pill sup" data-i18n="pill_sup">Soporte</span>
-                  <span data-i18n-html="c1_r2"><strong>JTAG</strong> en modelos Phat, Slim y E</span>
-                </li>
-                <li>
-                  <span class="ct-pill tip" data-i18n="pill_req">Requisito</span>
-                  <span data-i18n-html="c1_r3"><strong>Dashboard 2.0.17559.0</strong> + DashLaunch</span>
-                </li>
-              </ul>
+              <a class="ct-search-link" href="#instalar">
+                <span class="ct-search-left">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                  <span data-i18n="c1_link">Ver guía de instalación (3 pasos)</span>
+                </span>
+              </a>
             </div>
           </article>
 
-          <article class="compat-tile">
+          <article class="compat-tile flip-x" data-live-interval="6800" data-live-delay="3600">
             <div class="ct-visual">
-              <img class="ct-photo" src="img/compat_dongle.webp" alt="" width="234" height="380" loading="lazy" />
-              <span class="ct-badge" data-i18n="c2_b">USB 4.0</span>
+              <div class="ct-flip-inner">
+                <div class="ct-face ct-face-front">
+                  <img class="ct-photo" src="img/compat_dongle.webp" alt="" width="234" height="380" loading="lazy" />
+                  <span class="ct-badge" data-i18n="c2_b">USB 4.0</span>
+                </div>
+                <div class="ct-face ct-face-back ct-b-deep">
+                  <div class="ct-back-top">
+                    <span class="ct-back-kicker" data-i18n="cb2_k">Recomendado</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+                  </div>
+                  <div class="ct-back-main">
+                    <strong>CSR8510 A10 (BT 4.0)</strong>
+                    <p data-i18n="cb2_d">El dongle USB con mejor compatibilidad y menor latencia.</p>
+                  </div>
+                  <div class="ct-back-foot" data-i18n="cb2_f">Puerto USB directo · sin hubs</div>
+                </div>
+              </div>
             </div>
             <div class="ct-body">
-              <div class="ct-head">
-                <h3 data-i18n="c2_t">Adaptador Bluetooth</h3>
-                <span class="ct-kicker" data-i18n="c2_k">Dongle USB</span>
+              <div>
+                <div class="ct-head">
+                  <h3 data-i18n="c2_t">Adaptador Bluetooth</h3>
+                  <span class="ct-kicker" data-i18n="c2_k">Dongle USB</span>
+                </div>
+                <ul class="ct-rows">
+                  <li>
+                    <span class="ct-pill ok" data-i18n="pill_rec">Ideal</span>
+                    <span data-i18n-html="c2_r1"><strong>CSR8510 A10</strong> (Bluetooth 4.0)</span>
+                  </li>
+                  <li>
+                    <span class="ct-pill sup" data-i18n="pill_sup">Soporte</span>
+                    <span data-i18n-html="c2_r2"><strong>BCM20702</strong>, <strong>RTL8761B</strong> y <span class="code-inline">E0/01/01</span></span>
+                  </li>
+                  <li>
+                    <span class="ct-pill tip" data-i18n="pill_tip">Tip</span>
+                    <span data-i18n-html="c2_r3">Directo al USB de consola (sin hubs)</span>
+                  </li>
+                </ul>
               </div>
-              <ul class="ct-rows">
-                <li>
-                  <span class="ct-pill ok" data-i18n="pill_rec">Ideal</span>
-                  <span data-i18n-html="c2_r1"><strong>CSR8510 A10</strong> (Bluetooth 4.0)</span>
-                </li>
-                <li>
-                  <span class="ct-pill sup" data-i18n="pill_sup">Soporte</span>
-                  <span data-i18n-html="c2_r2"><strong>BCM20702</strong>, <strong>RTL8761B</strong> y clase <span class="code-inline">E0/01/01</span></span>
-                </li>
-                <li>
-                  <span class="ct-pill tip" data-i18n="pill_tip">Tip</span>
-                  <span data-i18n-html="c2_r3">Conectar directo a puerto USB (sin hubs)</span>
-                </li>
-              </ul>
+              <a class="ct-search-link" href="https://www.google.com/search?q=adaptador+usb+bluetooth+CSR8510+A10+4.0" target="_blank" rel="noopener">
+                <span class="ct-search-left">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <span data-i18n="c2_link">Buscar CSR8510 A10 en Google</span>
+                </span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+              </a>
             </div>
           </article>
 
-          <article class="compat-tile">
+          <article class="compat-tile flip-y" data-live-interval="7200" data-live-delay="5000">
             <div class="ct-visual">
-              <img class="ct-photo" src="img/compat_controller.webp" alt="" width="322" height="290" loading="lazy" />
-              <span class="ct-badge" data-i18n="c3_b">4 Jugadores</span>
+              <div class="ct-flip-inner">
+                <div class="ct-face ct-face-front">
+                  <img class="ct-photo" src="img/compat_controller.webp" alt="" width="322" height="290" loading="lazy" />
+                  <span class="ct-badge" data-i18n="c3_b">4 Jugadores</span>
+                </div>
+                <div class="ct-face ct-face-back ct-b-dark">
+                  <div class="ct-back-top">
+                    <span class="ct-back-kicker" data-i18n="c3_b">4 Jugadores</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="11" x2="10" y2="11"/><line x1="8" y1="9" x2="8" y2="13"/><line x1="15" y1="12" x2="15.01" y2="12"/><line x1="18" y1="10" x2="18.01" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg>
+                  </div>
+                  <div class="ct-back-main">
+                    <strong>Xbox BLE · DS3 · GameSir</strong>
+                    <p data-i18n="cb3_d">Incluye probador visual en tiempo real y remapeo guiado.</p>
+                  </div>
+                  <div class="ct-back-foot" data-i18n="cb3_f">Apagar BT: Guía / PS 2.5 s</div>
+                </div>
+              </div>
             </div>
             <div class="ct-body">
-              <div class="ct-head">
-                <h3 data-i18n="c3_t">Mandos BT y USB</h3>
-                <span class="ct-kicker" data-i18n="c3_k">Controles</span>
+              <div>
+                <div class="ct-head">
+                  <h3 data-i18n="c3_t">Mandos BT y USB</h3>
+                  <span class="ct-kicker" data-i18n="c3_k">Controles</span>
+                </div>
+                <ul class="ct-rows">
+                  <li>
+                    <span class="ct-pill ok" data-i18n="pill_ok">Probado</span>
+                    <span data-i18n-html="c3_r1"><strong>Xbox BLE</strong>, <strong>DualShock 3</strong> y <strong>GameSir</strong></span>
+                  </li>
+                  <li>
+                    <span class="ct-pill sup" data-i18n="pill_sup">Soporte</span>
+                    <span data-i18n-html="c3_r2"><strong>DualSense (PS5)</strong>, <strong>DS4</strong>, <strong>Switch Pro</strong> y USB</span>
+                  </li>
+                  <li>
+                    <span class="ct-pill tip" data-i18n="pill_tip">Tip</span>
+                    <span data-i18n-html="c3_r3"><strong>DS3</strong>: cable 2–3 s · Apagar: <strong>Guía 2.5 s</strong></span>
+                  </li>
+                </ul>
               </div>
-              <ul class="ct-rows">
-                <li>
-                  <span class="ct-pill ok" data-i18n="pill_ok">Probado</span>
-                  <span data-i18n-html="c3_r1"><strong>Xbox BLE</strong>, <strong>DualShock 3</strong> y <strong>GameSir</strong></span>
-                </li>
-                <li>
-                  <span class="ct-pill sup" data-i18n="pill_sup">Soporte</span>
-                  <span data-i18n-html="c3_r2"><strong>DualSense (PS5)</strong>, <strong>DS4</strong>, <strong>Switch Pro</strong> y USB</span>
-                </li>
-                <li>
-                  <span class="ct-pill tip" data-i18n="pill_tip">Tip</span>
-                  <span data-i18n-html="c3_r3"><strong>DS3</strong>: cable 2–3 s · Apagar: <strong>Guía / PS 2.5 s</strong></span>
-                </li>
-              </ul>
+              <a class="ct-search-link" href="https://www.google.com/search?q=Xbox+Wireless+Controller+Bluetooth+DualShock+DualSense+GameSir" target="_blank" rel="noopener">
+                <span class="ct-search-left">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <span data-i18n="c3_link">Buscar mandos compatibles en Google</span>
+                </span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+              </a>
             </div>
           </article>
 
-          <article class="compat-tile">
+          <article class="compat-tile flip-x" data-live-interval="7600" data-live-delay="6400">
             <div class="ct-visual">
-              <img class="ct-photo" src="img/compat_headphones.webp" alt="" width="320" height="357" loading="lazy" />
-              <span class="ct-badge">A2DP · MP3</span>
+              <div class="ct-flip-inner">
+                <div class="ct-face ct-face-front">
+                  <img class="ct-photo" src="img/compat_headphones.webp" alt="" width="320" height="357" loading="lazy" />
+                  <span class="ct-badge">A2DP · MP3</span>
+                </div>
+                <div class="ct-face ct-face-back ct-b-teal">
+                  <div class="ct-back-top">
+                    <span class="ct-back-kicker">A2DP + MP3</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+                  </div>
+                  <div class="ct-back-main">
+                    <strong data-i18n="cb4_t">Sin cables en juego</strong>
+                    <p data-i18n="cb4_d">Audio de juego y MP3 mezclados con volumen independiente.</p>
+                  </div>
+                  <div class="ct-back-foot" data-i18n="cb4_f">Reconexión automática al encender</div>
+                </div>
+              </div>
             </div>
             <div class="ct-body">
-              <div class="ct-head">
-                <h3 data-i18n="c4_t">Audio inalámbrico y MP3</h3>
-                <span class="ct-kicker" data-i18n="c4_k">Sonido</span>
+              <div>
+                <div class="ct-head">
+                  <h3 data-i18n="c4_t">Audio inalámbrico y MP3</h3>
+                  <span class="ct-kicker" data-i18n="c4_k">Sonido</span>
+                </div>
+                <ul class="ct-rows">
+                  <li>
+                    <span class="ct-pill ok" data-i18n="pill_ok">Probado</span>
+                    <span data-i18n-html="c4_r1"><strong>Galaxy Buds Live</strong> y audio <strong>A2DP</strong></span>
+                  </li>
+                  <li>
+                    <span class="ct-pill sup" data-i18n="pill_music">Música</span>
+                    <span data-i18n-html="c4_r2">MP3 (<span class="code-inline">Hdd1</span> / <span class="code-inline">Usb</span>) mezclados en juego</span>
+                  </li>
+                  <li>
+                    <span class="ct-pill tip" data-i18n="pill_extra">Extra</span>
+                    <span data-i18n-html="c4_r3">Auto-reconexión al encender la consola</span>
+                  </li>
+                </ul>
               </div>
-              <ul class="ct-rows">
-                <li>
-                  <span class="ct-pill ok" data-i18n="pill_ok">Probado</span>
-                  <span data-i18n-html="c4_r1"><strong>Galaxy Buds Live</strong> y audífonos <strong>A2DP</strong></span>
-                </li>
-                <li>
-                  <span class="ct-pill sup" data-i18n="pill_music">Música</span>
-                  <span data-i18n-html="c4_r2">MP3 en <span class="code-inline">Hdd1</span> / <span class="code-inline">Usb0–2</span> con mezcla en juego</span>
-                </li>
-                <li>
-                  <span class="ct-pill tip" data-i18n="pill_extra">Extra</span>
-                  <span data-i18n-html="c4_r3">Auto-reconexión al encender la consola</span>
-                </li>
-              </ul>
+              <a class="ct-search-link" href="https://www.google.com/search?q=audifonos+bluetooth+A2DP+inalambricos" target="_blank" rel="noopener">
+                <span class="ct-search-left">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <span data-i18n="c4_link">Buscar audífonos A2DP en Google</span>
+                </span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>
+              </a>
             </div>
           </article>
         </div>
@@ -2112,15 +3039,16 @@
         </div>
 
         <div class="creator-grid">
-          <div class="support-avatar-stage">
+          <div class="support-avatar-stage" data-avatar-stage="apoyar">
+            <span class="avatar-loader" aria-hidden="true"></span>
             <iframe
-              src="https://360sona.com/w/k_JFrbKxjmydfReECISA"
+              id="avatarSupportIframe"
+              data-src="https://360sona.com/w/k_JFrbKxjmydfReECISA"
               width="320"
               height="500"
               style="border:0;background:transparent"
               allowtransparency="true"
-              title="Avatar 3D de apoyo — Juan Sebastian Rodríguez Casas"
-              loading="lazy"></iframe>
+              title="Avatar 3D de apoyo — Juan Sebastian Rodríguez Casas"></iframe>
           </div>
 
           <div class="creator-info-tile">
@@ -2229,7 +3157,7 @@
               <span data-i18n="wp_meta" style="display:inline;padding:0;font-size:inherit;color:inherit;">Blue360 · Licencia MIT (uso no comercial) · No afiliado a Microsoft.</span>
               <span class="wp-love" style="display:inline-flex;margin-left:10px;padding:0;font-size:inherit;color:rgba(255,255,255,0.78);">
                 <span data-i18n="love_pre" style="display:inline;padding:0;font-size:inherit;color:inherit;">Hecho con</span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="#22c55e" aria-label="amor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="#169c16" aria-label="amor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                 <span data-i18n="love_post" style="display:inline;padding:0;font-size:inherit;color:inherit;">desde Colombia</span>
                 <svg class="wp-flag" width="16" height="11" viewBox="0 0 16 11" aria-label="Bandera de Colombia"><rect width="16" height="5.5" fill="#FCD116"/><rect y="5.5" width="16" height="2.75" fill="#003893"/><rect y="8.25" width="16" height="2.75" fill="#CE1126"/></svg>
               </span>
@@ -2240,61 +3168,90 @@
     </div>
   </footer>
 
+  <!-- Spectacular 3-Second Countdown Download Layer + Xbox HUD Toast -->
+  <div id="dlFxLayer" class="dl-fx-layer" aria-hidden="true"></div>
+  <div id="dlToast" class="dl-screen" role="status" aria-live="polite">
+    <div class="dl-screen-inner">
+      <div class="dl-orb" id="dlOrb" aria-hidden="true">
+        <svg class="dl-ring-svg" viewBox="0 0 56 56">
+          <circle class="dl-ring-bg" cx="28" cy="28" r="26"/>
+          <circle class="dl-ring-arc" id="dlRingArc" cx="28" cy="28" r="26"/>
+        </svg>
+        <span class="dl-count-num" id="dlCountNum">3</span>
+      </div>
+      <div class="dl-toast-kicker" id="dlToastKicker">PREPARANDO EN 3s</div>
+      <div class="dl-toast-title" id="dlHeadline">¿Listo para darle vida a tu consola?</div>
+      <div class="dl-file" id="dlToastName">Blue360_v3.4.0.zip</div>
+      <div class="dl-toast-sub" data-i18n="dl_toast_sub">Extrae el ZIP y cópialo en tu Xbox 360.</div>
+    </div>
+    <div class="dl-screen-hint" id="dlHint">Toca para cancelar</div>
+    <div class="dl-prog-track"><div class="dl-prog-fill" id="dlProgFill"></div></div>
+  </div>
+
   <script>
     const SLIDES = [
       {
         step: 0,
         src: 'screenshots/00_paquete_zip.png',
         es: { title: 'Paso 01 · Descarga, descomprime y sube', desc: ' · Extrae el ZIP y copia la carpeta en la ruta que gustes de tu consola (USB o disco interno).' },
-        en: { title: 'Step 01 · Download, extract & copy', desc: ' · Extract the ZIP and copy the files to any folder you prefer on your console (USB or internal HDD).' }
+        en: { title: 'Step 01 · Download, extract & copy', desc: ' · Extract the ZIP and copy the files to any folder you prefer on your console (USB or internal HDD).' },
+pt: { title: 'Passo 01 · Baixe, extraia e envie', desc: ' · Extraia o ZIP e copie a pasta para o caminho que preferir no console (USB ou disco interno).' }
       },
       {
         step: 1,
         src: 'screenshots/10_bienvenida.png',
         es: { title: 'Paso 02 · Abre Blue360 (asistente de bienvenida)', desc: ' · Al abrir default.xex, el asistente instala el plugin y configura launch.ini automáticamente.' },
-        en: { title: 'Step 02 · Open Blue360 (welcome wizard)', desc: ' · Run default.xex and the wizard installs the plugin and configures launch.ini automatically.' }
+        en: { title: 'Step 02 · Open Blue360 (welcome wizard)', desc: ' · Run default.xex and the wizard installs the plugin and configures launch.ini automatically.' },
+pt: { title: 'Passo 02 · Abra o Blue360 (assistente de boas-vindas)', desc: ' · Ao abrir o default.xex, o assistente instala o plugin e configura o launch.ini automaticamente.' }
       },
       {
         step: 1,
         src: 'screenshots/01_menu.png',
         es: { title: 'Paso 02 · Manager de Blue360', desc: ' · Estado del adaptador, accesos rápidos y actualización OTA.' },
-        en: { title: 'Step 02 · Blue360 Manager', desc: ' · Dongle status, quick actions, and built-in OTA updates.' }
+        en: { title: 'Step 02 · Blue360 Manager', desc: ' · Dongle status, quick actions, and built-in OTA updates.' },
+pt: { title: 'Passo 02 · Manager do Blue360', desc: ' · Status do adaptador, atalhos rápidos e atualização OTA.' }
       },
       {
         step: 1,
         src: 'screenshots/02_dispositivos.png',
         es: { title: 'Paso 02 · Empareja tus dispositivos', desc: ' · Conecta controles modernos o audífonos Bluetooth en segundos.' },
-        en: { title: 'Step 02 · Pair your devices', desc: ' · Connect modern controllers or Bluetooth headphones in seconds.' }
+        en: { title: 'Step 02 · Pair your devices', desc: ' · Connect modern controllers or Bluetooth headphones in seconds.' },
+pt: { title: 'Passo 02 · Pareie seus dispositivos', desc: ' · Conecte controles modernos ou fones Bluetooth em segundos.' }
       },
       {
         step: 1,
         src: 'screenshots/09_explorador_carpetas.png',
         es: { title: 'Paso 02 · Elige tu carpeta de música', desc: ' · Explora Hdd1 y USB visualmente viendo cuántos MP3 contiene.' },
-        en: { title: 'Step 02 · Pick your music folder', desc: ' · Browse Hdd1 and USB visually with live MP3 counts.' }
+        en: { title: 'Step 02 · Pick your music folder', desc: ' · Browse Hdd1 and USB visually with live MP3 counts.' },
+pt: { title: 'Passo 02 · Escolha sua pasta de música', desc: ' · Explore Hdd1 e USB visualmente, vendo quantos MP3 há em cada pasta.' }
       },
       {
         step: 1,
         src: 'screenshots/08_musica.png',
         es: { title: 'Paso 02 · Reproductor MP3', desc: ' · Tu música sigue sonando en segundo plano al abrir cualquier juego.' },
-        en: { title: 'Step 02 · MP3 Player', desc: ' · Music keeps playing in the background when you launch any game.' }
+        en: { title: 'Step 02 · MP3 Player', desc: ' · Music keeps playing in the background when you launch any game.' },
+pt: { title: 'Passo 02 · Player MP3', desc: ' · Sua música continua tocando em segundo plano ao abrir qualquer jogo.' }
       },
       {
         step: 1,
         src: 'screenshots/05_opciones.png',
         es: { title: 'Paso 02 · Opciones a tu medida', desc: ' · Idioma, audio A2DP y opción para activar o desactivar la Guía.' },
-        en: { title: 'Step 02 · Tailored options', desc: ' · Language, A2DP audio, and toggle for the Xbox Guide menu.' }
+        en: { title: 'Step 02 · Tailored options', desc: ' · Language, A2DP audio, and toggle for the Xbox Guide menu.' },
+pt: { title: 'Passo 02 · Opções sob medida', desc: ' · Idioma, áudio A2DP e opção para ativar ou desativar o Guia.' }
       },
       {
         step: 2,
         src: 'screenshots/06_guia_multimedia.png',
         es: { title: 'Paso 03 · Multimedia en la Guía Xbox', desc: ' · Dispositivos, emparejamiento y música sin salir del juego.' },
-        en: { title: 'Step 03 · Xbox Guide Media tab', desc: ' · Devices, pairing, and music controls without leaving your game.' }
+        en: { title: 'Step 03 · Xbox Guide Media tab', desc: ' · Devices, pairing, and music controls without leaving your game.' },
+pt: { title: 'Passo 03 · Multimídia no Guia Xbox', desc: ' · Dispositivos, pareamento e música sem sair do jogo.' }
       },
       {
         step: 2,
         src: 'screenshots/07_guia_volumen.png',
         es: { title: 'Paso 03 · Mezclador en la Guía', desc: ' · Niveles independientes para música, juego y silencio rápido.' },
-        en: { title: 'Step 03 · In-Guide volume mixer', desc: ' · Independent levels for music, game audio, and quick mute.' }
+        en: { title: 'Step 03 · In-Guide volume mixer', desc: ' · Independent levels for music, game audio, and quick mute.' },
+pt: { title: 'Passo 03 · Mixer no Guia', desc: ' · Níveis independentes para música, jogo e silenciar rapidamente.' }
       }
     ];
 
@@ -2311,6 +3268,15 @@
         hero_title: '<strong>Bluetooth</strong> y música MP3<br />para tu Xbox 360',
         hero_sub: 'Conecta tus controles actuales, escucha el juego y tus canciones en audífonos inalámbricos y contrólalo todo desde la Guía Xbox sin salir de la partida.',
         btn_download: 'Descargar ZIP',
+        dl_prep_fmt: 'Preparando en {n}s...',
+        dl_started: '¡Descargando ZIP!',
+        dl_toast_prep: 'INICIANDO EN {n}s',
+        dl_toast_kicker: 'DESCARGA INICIADA',
+        dl_toast_sub: 'Extrae el ZIP y cópialo en tu Xbox 360.',
+        dl_story: ['¿Listo para darle vida a tu consola?', 'Tu Xbox 360 está a punto de despertar…', 'Controles, audífonos y tu música, sin cables.'],
+        dl_headline_done: '¡Que empiece la fiesta en tu Xbox 360!',
+        dl_cancel: 'Toca para cancelar',
+        dl_close: 'Toca para cerrar',
         tile_hw_back: 'Controles Bluetooth y USB',
         tile_aud_back: 'Audio A2DP · Dashboard 17559',
         stat_dl: 'Descargas totales',
@@ -2365,26 +3331,41 @@
         pill_extra: 'Extra',
         c1_t: 'Consola Xbox 360',
         c1_k: 'Sistema',
-        c1_r1: '<strong>RGH y ABadAvatar</strong> (Xbox 360 Slim)',
+        c1_r1: '<strong>RGH y ABadAvatar</strong> (probado en Slim)',
         c1_r2: '<strong>JTAG</strong> en modelos Phat, Slim y E',
-        c1_r3: '<strong>Dashboard 2.0.17559.0</strong> + DashLaunch',
+        c1_r3: '<strong>Dashboard 17559</strong> + DashLaunch',
+        c1_link: 'Ver guía de instalación (3 pasos)',
+        cb1_t: 'RGH · ABadAvatar',
+        cb1_d: 'Probado en Xbox 360 Slim con kernel 17559 y DashLaunch.',
+        cb1_f: 'Auto-instala bt360.xex sin conflictos',
         c2_b: 'USB 4.0',
         c2_t: 'Adaptador Bluetooth',
         c2_k: 'Dongle USB',
         c2_r1: '<strong>CSR8510 A10</strong> (Bluetooth 4.0)',
-        c2_r2: '<strong>BCM20702</strong>, <strong>RTL8761B</strong> y clase <span class="code-inline">E0/01/01</span>',
-        c2_r3: 'Conectar directo a puerto USB (sin hubs)',
+        c2_r2: '<strong>BCM20702</strong>, <strong>RTL8761B</strong> y <span class="code-inline">E0/01/01</span>',
+        c2_r3: 'Directo al USB de consola (sin hubs)',
+        c2_link: 'Buscar CSR8510 A10 en Google',
+        cb2_k: 'Recomendado',
+        cb2_d: 'El dongle USB con mejor compatibilidad y menor latencia.',
+        cb2_f: 'Puerto USB directo · sin hubs',
         c3_b: '4 Jugadores',
         c3_t: 'Mandos BT y USB',
         c3_k: 'Controles',
         c3_r1: '<strong>Xbox BLE</strong>, <strong>DualShock 3</strong> y <strong>GameSir</strong>',
         c3_r2: '<strong>DualSense (PS5)</strong>, <strong>DS4</strong>, <strong>Switch Pro</strong> y USB',
-        c3_r3: '<strong>DS3</strong>: cable 2–3 s · Apagar: <strong>Guía / PS 2.5 s</strong>',
+        c3_r3: '<strong>DS3</strong>: cable 2–3 s · Apagar: <strong>Guía 2.5 s</strong>',
+        c3_link: 'Buscar mandos compatibles en Google',
+        cb3_d: 'Incluye probador visual en tiempo real y remapeo guiado.',
+        cb3_f: 'Apagar BT: Guía / PS 2.5 s',
         c4_t: 'Audio inalámbrico y MP3',
         c4_k: 'Sonido',
-        c4_r1: '<strong>Galaxy Buds Live</strong> y audífonos <strong>A2DP</strong>',
-        c4_r2: 'MP3 en <span class="code-inline">Hdd1</span> / <span class="code-inline">Usb0–2</span> con mezcla en juego',
+        c4_r1: '<strong>Galaxy Buds Live</strong> y audio <strong>A2DP</strong>',
+        c4_r2: 'MP3 (<span class="code-inline">Hdd1</span> / <span class="code-inline">Usb</span>) mezclados en juego',
         c4_r3: 'Auto-reconexión al encender la consola',
+        c4_link: 'Buscar audífonos A2DP en Google',
+        cb4_t: 'Sin cables en juego',
+        cb4_d: 'Audio de juego y MP3 mezclados con volumen independiente.',
+        cb4_f: 'Reconexión automática al encender',
         sec_sup_title: 'Cómo apoyar el proyecto',
         sec_sup_sub: 'Blue360 es gratuito y hecho por la comunidad. Así puedes ayudar a que siga creciendo.',
         credit_by: 'Creado por',
@@ -2428,6 +3409,15 @@
         hero_title: '<strong>Bluetooth</strong> & MP3 music<br />for your Xbox 360',
         hero_sub: 'Connect modern controllers, hear games and MP3 tracks on wireless headphones, and control everything from the Xbox Guide without leaving your game.',
         btn_download: 'Download ZIP',
+        dl_prep_fmt: 'Starting in {n}s...',
+        dl_started: 'Downloading ZIP!',
+        dl_toast_prep: 'STARTING IN {n}s',
+        dl_toast_kicker: 'DOWNLOAD STARTED',
+        dl_toast_sub: 'Extract the ZIP & copy it to your Xbox 360.',
+        dl_story: ['Ready to bring your console to life?', 'Your Xbox 360 is about to wake up…', 'Controllers, headphones and your music, wire-free.'],
+        dl_headline_done: 'Let the party start on your Xbox 360!',
+        dl_cancel: 'Tap to cancel',
+        dl_close: 'Tap to close',
         tile_hw_back: 'Bluetooth & USB controllers',
         tile_aud_back: 'A2DP Audio · Dashboard 17559',
         stat_dl: 'Total downloads',
@@ -2482,26 +3472,41 @@
         pill_extra: 'Extra',
         c1_t: 'Xbox 360 Console',
         c1_k: 'System',
-        c1_r1: '<strong>RGH & ABadAvatar</strong> (Xbox 360 Slim)',
+        c1_r1: '<strong>RGH & ABadAvatar</strong> (tested on Slim)',
         c1_r2: '<strong>JTAG</strong> on Phat, Slim, and E models',
-        c1_r3: '<strong>Dashboard 2.0.17559.0</strong> + DashLaunch',
+        c1_r3: '<strong>Dashboard 17559</strong> + DashLaunch',
+        c1_link: 'View install guide (3 steps)',
+        cb1_t: 'RGH · ABadAvatar',
+        cb1_d: 'Tested on Xbox 360 Slim running kernel 17559 & DashLaunch.',
+        cb1_f: 'Auto-installs bt360.xex cleanly',
         c2_b: 'USB 4.0',
         c2_t: 'Bluetooth Adapter',
         c2_k: 'USB Dongle',
         c2_r1: '<strong>CSR8510 A10</strong> (Bluetooth 4.0)',
-        c2_r2: '<strong>BCM20702</strong>, <strong>RTL8761B</strong> & class <span class="code-inline">E0/01/01</span>',
+        c2_r2: '<strong>BCM20702</strong>, <strong>RTL8761B</strong> & <span class="code-inline">E0/01/01</span>',
         c2_r3: 'Plug straight into console USB (no hubs)',
+        c2_link: 'Search CSR8510 A10 on Google',
+        cb2_k: 'Recommended',
+        cb2_d: 'Best-tested USB adapter with rock-solid range and latency.',
+        cb2_f: 'Direct console USB · no hubs',
         c3_b: '4 Players',
         c3_t: 'BT & USB Gamepads',
         c3_k: 'Controllers',
         c3_r1: '<strong>Xbox BLE</strong>, <strong>DualShock 3</strong> & <strong>GameSir</strong>',
         c3_r2: '<strong>DualSense (PS5)</strong>, <strong>DS4</strong>, <strong>Switch Pro</strong> & USB',
-        c3_r3: '<strong>DS3</strong>: USB 2–3 s · Off: hold <strong>Guide / PS 2.5 s</strong>',
+        c3_r3: '<strong>DS3</strong>: USB 2–3 s · Off: hold <strong>Guide 2.5 s</strong>',
+        c3_link: 'Search compatible controllers on Google',
+        cb3_d: 'Includes real-time input tester and guided button remapper.',
+        cb3_f: 'Power off BT: Guide / PS 2.5 s',
         c4_t: 'Wireless Audio & MP3',
         c4_k: 'Sound',
-        c4_r1: '<strong>Galaxy Buds Live</strong> & <strong>A2DP</strong> headsets',
-        c4_r2: 'MP3 from <span class="code-inline">Hdd1</span> / <span class="code-inline">Usb0–2</span> mixed in-game',
+        c4_r1: '<strong>Galaxy Buds Live</strong> & <strong>A2DP</strong> audio',
+        c4_r2: 'MP3 (<span class="code-inline">Hdd1</span> / <span class="code-inline">Usb</span>) mixed in-game',
         c4_r3: 'Auto-reconnects preferred audio on boot',
+        c4_link: 'Search A2DP Bluetooth headphones',
+        cb4_t: 'Cable-free gaming',
+        cb4_d: 'Game audio and background MP3 with independent volume levels.',
+        cb4_f: 'Auto-reconnect on console boot',
         sec_sup_title: 'How to support the project',
         sec_sup_sub: 'Blue360 is free and community-driven. Here is how you can help it grow.',
         credit_by: 'Created by',
@@ -2534,9 +3539,151 @@
         wp_rel: 'releases & changelog',
         wp_rep: 'report issue or idea',
         wp_meta: 'Blue360 · MIT License (non-commercial) · 3D Avatar: 360sona · Not affiliated with Microsoft.'
+      },
+      pt: {
+        nav_what: 'o que é',
+        nav_install: 'como instalar',
+        nav_features: 'recursos',
+        nav_compat: 'compatibilidade',
+        nav_support: 'como apoiar',
+        by_short: 'por',
+        hero_title: '<strong>Bluetooth</strong> e música MP3<br />para o seu Xbox 360',
+        hero_sub: 'Conecte seus controles atuais, ouça o jogo e suas músicas em fones sem fio e controle tudo pelo Guia Xbox sem sair da partida.',
+        btn_download: 'Baixar ZIP',
+        dl_prep_fmt: 'Preparando em {n}s...',
+        dl_started: 'Baixando ZIP!',
+        dl_toast_prep: 'INICIANDO EM {n}s',
+        dl_toast_kicker: 'DOWNLOAD INICIADO',
+        dl_toast_sub: 'Extraia o ZIP e copie para o seu Xbox 360.',
+        dl_story: ['Pronto para dar vida ao seu console?', 'Seu Xbox 360 está prestes a despertar…', 'Controles, fones e sua música, sem fios.'],
+        dl_headline_done: 'Que a festa comece no seu Xbox 360!',
+        dl_cancel: 'Toque para cancelar',
+        dl_close: 'Toque para fechar',
+        tile_hw_back: 'Controles Bluetooth e USB',
+        tile_aud_back: 'Áudio A2DP · Dashboard 17559',
+        stat_dl: 'Downloads totais',
+        stat_stars: 'Estrelas no GitHub',
+        sec_story_title: 'Do download à sua partida em três passos',
+        sec_story_sub: 'Sem editar arquivos à mão: copie a pasta, abra o app e controle tudo pelo Guia Xbox.',
+        s1_title: 'Baixe, extraia e envie',
+        s1_desc: 'Baixe o ZIP, extraia e copie os arquivos para o console no caminho que preferir (por USB ou FTP pelo Aurora).',
+        s2_title: 'Abra o app e configure tudo',
+        s2_desc: 'Execute <span class="code-inline">default.xex</span>. Ele instala o plugin, configura o <span class="code-inline">launch.ini</span>, escolhe sua pasta de MP3 e pareia dispositivos.',
+        s3_title: 'Reinicie e controle pelo Guia',
+        s3_desc: 'Abra o Guia Xbox dentro de qualquer jogo e entre em Multimídia: conecte dispositivos, troque de música e ajuste os volumes.',
+        p_select: 'Selecionar passo',
+        p_slide: 'Deslizar capturas',
+        p_dl: 'Baixar ZIP',
+        sec_feat_title: 'Tudo o que é essencial, integrado',
+        sec_feat_sub: 'Plugin leve do DashLaunch + Manager pensado para ligar e jogar.',
+        f1_title: 'Controles BT e USB',
+        f1_desc: 'Use até 4 controles modernos por Bluetooth ou cabo USB com baixa latência.',
+        f1_b1: 'Xbox One/Series, PS3, PS4, PS5, Switch Pro e USB',
+        f1_b2: 'Reconexão automática e desligamento pelo Guia / PS',
+        f1_b3: 'Adaptadores CSR 4.0, Broadcom e Realtek (17559)',
+        f4_title: 'Testador e remapeamento',
+        f4_desc: 'Teste cada botão, gatilho e analógico ao vivo ou reatribua o controle.',
+        f4_b1: 'Testador visual em tempo real (LT/RT e eixos)',
+        f4_b2: 'Atribuição manual ou assistente guiado passo a passo',
+        f4_b3: 'Envio de relatórios online e logs para USB em 1 clique',
+        f2_title: 'Guia Xbox nativo',
+        f2_desc: 'Controle dispositivos, reprodução e volumes sem sair da partida.',
+        f2_b1: 'Conecte ou pareie com um toque em Multimídia',
+        f2_b2: 'Atalhos rápidos com LT/RT + analógico e cliques R3',
+        f2_b3: 'Instalação segura (.bak) e arte para o Aurora',
+        f3_title: 'Áudio e música MP3',
+        f3_desc: 'Áudio A2DP e player MP3 leve em segundo plano para jogos e Aurora.',
+        f3_b1: 'Reconexão automática dos fones ao ligar',
+        f3_b2: 'Explorador visual Hdd1/Usb e mixagem jogo + MP3',
+        f3_b3: 'Atualizador OTA integrado e 3 idiomas (ES/EN/PT)',
+        sp1_t: 'Console compatível',
+        sp1_d: 'Xbox 360 com RGH, JTAG ou ABadAvatar no dashboard 17559.',
+        sp2_t: 'Adaptador USB Bluetooth',
+        sp2_d: 'CSR 4.0 (recomendado), Broadcom BCM20702 ou Realtek RTL8761B.',
+        sp3_t: 'Atalhos rápidos no jogo',
+        sp3_d: 'Botão Guia → Multimídia · R3 toque: pausa · R3 segurar: silenciar.',
+        sec_comp_title: 'Compatibilidade e requisitos',
+        sec_comp_sub: 'Console, adaptadores USB Bluetooth, controles e áudio testados.',
+        pill_ok: 'Testado',
+        pill_sup: 'Suporte',
+        pill_req: 'Requisito',
+        pill_rec: 'Ideal',
+        pill_tip: 'Dica',
+        pill_music: 'Música',
+        pill_extra: 'Extra',
+        c1_t: 'Console Xbox 360',
+        c1_k: 'Sistema',
+        c1_r1: '<strong>RGH e ABadAvatar</strong> (testado no Slim)',
+        c1_r2: '<strong>JTAG</strong> nos modelos Phat, Slim e E',
+        c1_r3: '<strong>Dashboard 17559</strong> + DashLaunch',
+        c1_link: 'Ver guia de instalação (3 passos)',
+        cb1_t: 'RGH · ABadAvatar',
+        cb1_d: 'Testado em Xbox 360 Slim com kernel 17559 e DashLaunch.',
+        cb1_f: 'Instala o bt360.xex automaticamente, sem conflitos',
+        c2_b: 'USB 4.0',
+        c2_t: 'Adaptador Bluetooth',
+        c2_k: 'Dongle USB',
+        c2_r1: '<strong>CSR8510 A10</strong> (Bluetooth 4.0)',
+        c2_r2: '<strong>BCM20702</strong>, <strong>RTL8761B</strong> e <span class="code-inline">E0/01/01</span>',
+        c2_r3: 'Direto na USB do console (sem hubs)',
+        c2_link: 'Buscar CSR8510 A10 no Google',
+        cb2_k: 'Recomendado',
+        cb2_d: 'O dongle USB com melhor compatibilidade e menor latência.',
+        cb2_f: 'Porta USB direta · sem hubs',
+        c3_b: '4 Jogadores',
+        c3_t: 'Controles BT e USB',
+        c3_k: 'Controles',
+        c3_r1: '<strong>Xbox BLE</strong>, <strong>DualShock 3</strong> e <strong>GameSir</strong>',
+        c3_r2: '<strong>DualSense (PS5)</strong>, <strong>DS4</strong>, <strong>Switch Pro</strong> e USB',
+        c3_r3: '<strong>DS3</strong>: cabo 2–3 s · Desligar: <strong>Guia 2,5 s</strong>',
+        c3_link: 'Buscar controles compatíveis no Google',
+        cb3_d: 'Inclui testador visual em tempo real e remapeamento guiado.',
+        cb3_f: 'Desligar BT: Guia / PS 2,5 s',
+        c4_t: 'Áudio sem fio e MP3',
+        c4_k: 'Som',
+        c4_r1: '<strong>Galaxy Buds Live</strong> e áudio <strong>A2DP</strong>',
+        c4_r2: 'MP3 (<span class="code-inline">Hdd1</span> / <span class="code-inline">Usb</span>) misturados no jogo',
+        c4_r3: 'Reconexão automática ao ligar o console',
+        c4_link: 'Buscar fones A2DP no Google',
+        cb4_t: 'Sem fios no jogo',
+        cb4_d: 'Áudio do jogo e MP3 misturados com volume independente.',
+        cb4_f: 'Reconexão automática ao ligar',
+        sec_sup_title: 'Como apoiar o projeto',
+        sec_sup_sub: 'O Blue360 é gratuito e feito pela comunidade. Veja como você pode ajudar a continuar crescendo.',
+        credit_by: 'Criado por',
+        love_pre: 'Feito com',
+        love_post: 'na Colômbia',
+        cr_eyebrow: 'Apoie o desenvolvimento',
+        cr_headline: 'Ajude o <strong>Blue360</strong> a continuar crescendo',
+        cr_desc: 'Se o Blue360 devolveu a vida ao seu Xbox 360, qualquer doação voluntária, estrela no GitHub ou vídeo ajuda a continuar trazendo melhorias.',
+        sup_don_badge: 'DOAR',
+        sup_donate: 'Apoiar o projeto',
+        sup_donate_sub: 'Contribuição voluntária para novas melhorias.',
+        sup_star: 'Deixe uma estrela',
+        sup_star_sub: 'Dê visibilidade ao projeto no GitHub.',
+        sup_video_badge: 'COPIAR LINK',
+        sup_video: 'Faça um vídeo ou compartilhe',
+        sup_video_sub: 'Publique no YouTube, TikTok ou envie para amigos.',
+        sup_rep_badge: 'FEEDBACK',
+        sup_rep: 'Teste e reporte',
+        sup_rep_sub: 'Conte qual adaptador ou controle você testou.',
+        sup_compat_note: 'Compatível com RGH, JTAG e ABadAvatar (17559)',
+        sup_share: 'Compartilhar link',
+        sup_copied: 'Link copiado!',
+        sup_copied_badge: 'COPIADO',
+        footer_sub: 'Licença MIT · código aberto',
+        link_rel: 'Versões',
+        link_src: 'Código-fonte',
+        link_issues: 'Reportar falha ou ideia',
+        wp_dl: 'baixar',
+        wp_share: 'compartilhar',
+        wp_rel: 'versões e changelog',
+        wp_rep: 'reportar falha ou sugestão',
+        wp_meta: 'Blue360 · Licença MIT (uso não comercial) · Avatar 3D: 360sona · Não afiliado à Microsoft.'
       }
     };
 
+    const LANGS = ['es', 'en', 'pt'];
     let lang = 'es';
     let current = 0;
 
@@ -2579,8 +3726,8 @@
       slideCount.textContent = `${num} / ${total}`;
       const s = SLIDES[current];
       const info = s[lang];
-      asideTag.textContent = lang === 'es' ? `Paso 0${s.step + 1}` : `Step 0${s.step + 1}`;
-      asideTitle.textContent = info.title.replace(/^Paso \d+ · |^Step \d+ · /, '');
+      asideTag.textContent = `${{ es: 'Paso', en: 'Step', pt: 'Passo' }[lang]} 0${s.step + 1}`;
+      asideTitle.textContent = info.title.replace(/^(Paso|Step|Passo) \d+ · /, '');
       asideDesc.textContent = info.desc.replace(/^ · /, '');
       [...dotsWrap.children].forEach((d, i) => d.classList.toggle('active', i === current));
       stepTiles.forEach((btn, i) => btn.classList.toggle('active', i === s.step));
@@ -2618,7 +3765,8 @@
     function applyLang() {
       const dict = I18N[lang];
       document.documentElement.lang = lang;
-      document.getElementById('langLabel').textContent = lang === 'es' ? 'EN' : 'ES';
+      // The button shows the language you will get on the next click (ES → EN → PT → ES)
+      document.getElementById('langLabel').textContent = LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length].toUpperCase();
       document.querySelectorAll('[data-i18n]').forEach((el) => {
         const k = el.getAttribute('data-i18n');
         if (dict[k]) el.textContent = dict[k];
@@ -2631,7 +3779,7 @@
     }
 
     document.getElementById('langToggle').addEventListener('click', () => {
-      lang = lang === 'es' ? 'en' : 'es';
+      lang = LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length];
       applyLang();
     });
 
@@ -2682,15 +3830,18 @@
       }, 3800);
     }
 
-    // Native 60fps 3D Flip Live Tiles (stats <-> real console captures)
+    // Native 60fps 3D Flip Live Tiles (stats <-> real console captures) — auto-pauses when Hero is off-screen
+    let isHeroVisible = true;
+    let isFuncVisible = false;
+    let isCompatVisible = false;
     document.querySelectorAll('.live-tile-3d').forEach((tile) => {
       const interval = parseInt(tile.getAttribute('data-live-interval'), 10) || 4600;
       const delay = parseInt(tile.getAttribute('data-live-delay'), 10) || 1800;
       let paused = false;
       setTimeout(() => {
-        if (!paused) tile.classList.toggle('is-flipped');
+        if (!paused && isHeroVisible && !document.hidden) tile.classList.toggle('is-flipped');
         setInterval(() => {
-          if (!paused) tile.classList.toggle('is-flipped');
+          if (!paused && isHeroVisible && !document.hidden) tile.classList.toggle('is-flipped');
         }, interval);
       }, delay);
       tile.addEventListener('mouseenter', () => {
@@ -2700,23 +3851,264 @@
       tile.addEventListener('mouseleave', () => {
         paused = false;
       });
+      if (tile.tagName === 'DIV') {
+        tile.addEventListener('click', () => tile.classList.toggle('is-flipped'));
+      }
     });
 
-    // Active Xbox 360 Pivot Ribbon highlight on scroll & click
+    // Active Xbox 360 Pivot Ribbon + Chapter Rail highlight
     const pivotLinks = [...document.querySelectorAll('.pivot-ribbon a')];
+    const mobileNavLinks = [...document.querySelectorAll('#mobileNavDrawer a')];
+    const chapterDots = [...document.querySelectorAll('.chapter-dot')];
     const sections = pivotLinks.map((a) => document.getElementById(a.getAttribute('data-section'))).filter(Boolean);
+    const navStops = [...sections];
+
+    const mobileNavBtn = document.getElementById('mobileNavBtn');
+    const mobileNavDrawer = document.getElementById('mobileNavDrawer');
+    const mobMenuBars = document.getElementById('mobMenuBars');
+    const mobMenuClose = document.getElementById('mobMenuClose');
+
+    function setMobileMenu(open) {
+      if (!mobileNavDrawer || !mobileNavBtn) return;
+      mobileNavDrawer.classList.toggle('open', open);
+      mobileNavBtn.setAttribute('aria-expanded', String(open));
+      if (mobMenuBars) mobMenuBars.style.display = open ? 'none' : '';
+      if (mobMenuClose) mobMenuClose.style.display = open ? '' : 'none';
+    }
+
+    if (mobileNavBtn && mobileNavDrawer) {
+      mobileNavBtn.addEventListener('click', () => {
+        const nextOpen = !mobileNavDrawer.classList.contains('open');
+        setMobileMenu(nextOpen);
+        window.__playSfx?.(nextOpen ? 'pivot' : 'back');
+      });
+      document.addEventListener('click', (e) => {
+        if (mobileNavDrawer.classList.contains('open') && !e.target.closest('header')) {
+          setMobileMenu(false);
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && mobileNavDrawer.classList.contains('open')) {
+          setMobileMenu(false);
+          window.__playSfx?.('back');
+        }
+      });
+    }
+
+    function setActiveSection(activeId) {
+      pivotLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('data-section') === activeId));
+      mobileNavLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('data-section') === activeId));
+      chapterDots.forEach((d) => d.classList.toggle('active', d.getAttribute('data-target') === activeId));
+    }
+
     function updatePivot() {
       const y = window.scrollY + 180;
       let activeId = sections[0]?.id || 'que-es';
       for (const sec of sections) {
         if (sec.offsetTop <= y) activeId = sec.id;
       }
-      pivotLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('data-section') === activeId));
+      setActiveSection(activeId);
     }
     window.addEventListener('scroll', updatePivot, { passive: true });
-    pivotLinks.forEach((a) => a.addEventListener('click', () => {
-      pivotLinks.forEach((x) => x.classList.toggle('active', x === a));
+    [...pivotLinks, ...mobileNavLinks].forEach((a) => a.addEventListener('click', () => {
+      const id = a.getAttribute('data-section');
+      setActiveSection(id);
+      if (mobileNavDrawer?.classList.contains('open')) {
+        setMobileMenu(false);
+        window.__playSfx?.('pivot');
+      }
+      if (id === 'funciones' || id === 'apoyar') window.__prioritizeAvatar?.(id);
     }));
+    chapterDots.forEach((d) => d.addEventListener('click', () => {
+      const id = d.getAttribute('data-target');
+      const sec = document.getElementById(id);
+      if (!sec) return;
+      if (id === 'funciones' || id === 'apoyar') window.__prioritizeAvatar?.(id);
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+
+    function currentStopIndex() {
+      const mid = window.innerHeight * 0.42;
+      let best = 0;
+      let bestDist = Infinity;
+      navStops.forEach((el, idx) => {
+        const rect = el.getBoundingClientRect();
+        const dist = Math.abs(rect.top - 58);
+        if (rect.top <= mid && rect.bottom >= mid) {
+          best = idx;
+          bestDist = -1;
+        } else if (bestDist >= 0 && dist < bestDist) {
+          bestDist = dist;
+          best = idx;
+        }
+      });
+      return best;
+    }
+
+    function scrollToStop(idx) {
+      const target = navStops[idx];
+      if (!target) return;
+      if (target.id === 'funciones' || target.id === 'apoyar') {
+        window.__prioritizeAvatar?.(target.id);
+      }
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'PageDown' || e.key === 'PageUp') {
+        if (window.innerWidth <= 900) return;
+        e.preventDefault();
+        const idx = currentStopIndex();
+        scrollToStop(Math.max(0, Math.min(navStops.length - 1, idx + (e.key === 'PageDown' ? 1 : -1))));
+      }
+    });
+
+    // Orchestrated Scroll-Reveal Choreography + GPU Offscreen Pause
+    (function initScrollChoreography() {
+      const allSections = [...document.querySelectorAll('main > section')];
+      if (!('IntersectionObserver' in window)) {
+        allSections.forEach((s) => s.classList.add('is-inview', 'revealed'));
+        return;
+      }
+
+      const revealObs = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const sec = entry.target;
+          if (!sec.classList.contains('is-inview')) {
+            sec.classList.add('is-inview');
+            setTimeout(() => sec.classList.add('revealed'), 760);
+          }
+          revealObs.unobserve(sec);
+        });
+      }, { threshold: 0.12, rootMargin: '0px 0px -48px 0px' });
+
+      allSections.forEach((sec) => {
+        const r = sec.getBoundingClientRect();
+        if (r.top < window.innerHeight * 0.9) {
+          sec.classList.add('is-inview', 'revealed');
+        } else {
+          revealObs.observe(sec);
+        }
+      });
+
+      const activeObs = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.target.id === 'que-es') {
+            isHeroVisible = entry.isIntersecting;
+            entry.target.classList.toggle('fx-paused', !entry.isIntersecting);
+          } else if (entry.target.id === 'funciones') {
+            isFuncVisible = entry.isIntersecting;
+          } else if (entry.target.id === 'compatibilidad') {
+            isCompatVisible = entry.isIntersecting;
+          }
+        });
+      }, { threshold: 0.02 });
+
+      const heroSec = document.getElementById('que-es');
+      const funcSec = document.getElementById('funciones');
+      const compSec = document.getElementById('compatibilidad');
+      if (heroSec) activeObs.observe(heroSec);
+      if (funcSec) activeObs.observe(funcSec);
+      if (compSec) activeObs.observe(compSec);
+    })();
+
+    // Compatibility 3D Flip Live Tiles (pauses off-screen, flips on hover)
+    document.querySelectorAll('.compat-tile[data-live-interval]').forEach((tile) => {
+      const interval = parseInt(tile.getAttribute('data-live-interval'), 10) || 6800;
+      const delay = parseInt(tile.getAttribute('data-live-delay'), 10) || 2400;
+      let paused = false;
+      setTimeout(() => {
+        if (!paused && isCompatVisible && !document.hidden) tile.classList.toggle('is-flipped');
+        setInterval(() => {
+          if (!paused && isCompatVisible && !document.hidden) tile.classList.toggle('is-flipped');
+        }, interval);
+      }, delay);
+      tile.addEventListener('mouseenter', () => {
+        paused = true;
+        tile.classList.toggle('is-flipped');
+      });
+      tile.addEventListener('mouseleave', () => {
+        paused = false;
+      });
+      const visual = tile.querySelector('.ct-visual');
+      if (visual) {
+        visual.addEventListener('click', () => tile.classList.toggle('is-flipped'));
+      }
+    });
+
+    // Smart Staged 360sona Avatar Preloader (Zero initial contention + ready before you scroll)
+    (function initAvatarOptimization() {
+      const stages = {
+        hero: document.querySelector('[data-avatar-stage="hero"]'),
+        funciones: document.querySelector('[data-avatar-stage="funciones"]'),
+        apoyar: document.querySelector('[data-avatar-stage="apoyar"]')
+      };
+
+      function wireStage(stage, onReady) {
+        if (!stage) return;
+        const iframe = stage.querySelector('iframe');
+        if (!iframe) return;
+        let done = false;
+        const markLoaded = () => {
+          if (done) return;
+          done = true;
+          setTimeout(() => stage.classList.add('is-loaded'), 320);
+          onReady?.();
+        };
+        iframe.addEventListener('load', markLoaded, { once: true });
+        return { iframe, markLoaded };
+      }
+
+      function activateStage(key, nextCallback) {
+        const stage = stages[key];
+        if (!stage) { nextCallback?.(); return; }
+        const iframe = stage.querySelector('iframe');
+        if (!iframe) { nextCallback?.(); return; }
+        if (iframe.dataset.queued) return;
+        iframe.dataset.queued = '1';
+        const dataSrc = iframe.getAttribute('data-src');
+        if (dataSrc && !iframe.getAttribute('src')) {
+          wireStage(stage, nextCallback);
+          iframe.src = dataSrc;
+          setTimeout(() => stage.classList.add('is-loaded'), 5500);
+        }
+      }
+
+      window.__prioritizeAvatar = (key) => {
+        if (key === 'funciones') activateStage('funciones', () => activateStage('apoyar'));
+        else if (key === 'apoyar') activateStage('apoyar');
+      };
+
+      // 1. Let Hero load first without competing WebGL downloads; then sequentially warm up lower avatars
+      const heroMeta = wireStage(stages.hero, () => {
+        const startQueue = () => activateStage('funciones', () => {
+          setTimeout(() => activateStage('apoyar'), 350);
+        });
+        if ('requestIdleCallback' in window) requestIdleCallback(startQueue, { timeout: 600 });
+        else setTimeout(startQueue, 250);
+      });
+
+      // Fallback in case Hero external load event takes >1.3s
+      setTimeout(() => {
+        stages.hero?.classList.add('is-loaded');
+        activateStage('funciones', () => setTimeout(() => activateStage('apoyar'), 800));
+      }, 1350);
+
+      // 2. Also preload 800px ahead of viewport as user scrolls down quickly
+      if ('IntersectionObserver' in window) {
+        const preObs = new IntersectionObserver((entries) => {
+          entries.forEach((e) => {
+            if (!e.isIntersecting) return;
+            const key = e.target.getAttribute('data-avatar-stage');
+            window.__prioritizeAvatar(key);
+            preObs.unobserve(e.target);
+          });
+        }, { rootMargin: '800px 0px' });
+        if (stages.funciones) preObs.observe(stages.funciones);
+        if (stages.apoyar) preObs.observe(stages.apoyar);
+      }
+    })();
 
     // 1-click Share link
     const shareBtn = document.getElementById('shareBtn');
@@ -2847,8 +4239,318 @@
 
       window.addEventListener('resize', () => renderFeat(false));
       setInterval(() => {
-        if (!paused && !document.hidden) goFeat(featIdx + 1);
+        if (!paused && isFuncVisible && !document.hidden) goFeat(featIdx + 1);
       }, 3600);
+    })();
+
+    // Authentic Blue360 Console UI Sound Effects (Web Audio API using sfx/*.wav)
+    (function initXboxSounds() {
+      const FILES = {
+        focus: 'sfx/focus.wav',
+        pivot: 'sfx/pivot.wav',
+        confirm: 'sfx/confirm.wav',
+        back: 'sfx/back.wav'
+      };
+      const rawBytes = {};
+      const decoded = {};
+      let ctx = null;
+      let gain = null;
+      let sfxEnabled = localStorage.getItem('blue360_sfx') !== '0';
+      let lastFocusAt = 0;
+
+      const btn = document.getElementById('soundToggle');
+      const onIcon = document.getElementById('sndOnIcon');
+      const offIcon = document.getElementById('sndOffIcon');
+
+      function updateBtnUI() {
+        if (!btn) return;
+        btn.setAttribute('aria-pressed', String(sfxEnabled));
+        if (onIcon) onIcon.style.display = sfxEnabled ? '' : 'none';
+        if (offIcon) offIcon.style.display = sfxEnabled ? 'none' : '';
+      }
+      updateBtnUI();
+
+      // Fetch the 31 KB total WAV bank silently in background so first play is instant
+      Object.entries(FILES).forEach(([k, url]) => {
+        fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).then((ab) => {
+          if (ab) rawBytes[k] = ab;
+        }).catch(() => {});
+      });
+
+      function ensureCtx() {
+        if (ctx) {
+          if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+          return ctx;
+        }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctx = new AC();
+        gain = ctx.createGain();
+        gain.gain.value = 0.28;
+        gain.connect(ctx.destination);
+        Object.keys(rawBytes).forEach((k) => {
+          if (!decoded[k] && rawBytes[k]) {
+            ctx.decodeAudioData(rawBytes[k].slice(0)).then((buf) => { decoded[k] = buf; }).catch(() => {});
+          }
+        });
+        return ctx;
+      }
+
+      async function playSfx(name) {
+        if (!sfxEnabled) return;
+        const c = ensureCtx();
+        if (!c) return;
+        if (c.state === 'suspended') {
+          await c.resume().catch(() => {});
+          if (c.state === 'suspended') return;
+        }
+        if (name === 'focus') {
+          const now = performance.now();
+          if (now - lastFocusAt < 55) return;
+          lastFocusAt = now;
+        }
+        try {
+          if (!decoded[name]) {
+            if (!rawBytes[name]) {
+              const res = await fetch(FILES[name]);
+              if (!res.ok) return;
+              rawBytes[name] = await res.arrayBuffer();
+            }
+            decoded[name] = await c.decodeAudioData(rawBytes[name].slice(0));
+          }
+          const src = c.createBufferSource();
+          src.buffer = decoded[name];
+          src.connect(gain);
+          src.start(0);
+        } catch (_) {}
+      }
+
+      window.__playSfx = playSfx;
+
+      // Unlock Web Audio cleanly on first user interaction
+      ['pointerdown', 'keydown'].forEach((ev) => {
+        window.addEventListener(ev, ensureCtx, { passive: true, once: true });
+      });
+
+      if (btn) {
+        btn.addEventListener('click', () => {
+          sfxEnabled = !sfxEnabled;
+          localStorage.setItem('blue360_sfx', sfxEnabled ? '1' : '0');
+          updateBtnUI();
+          if (sfxEnabled) {
+            ensureCtx();
+            playSfx('confirm');
+          }
+        });
+      }
+
+      // Focus tick on tile/control hover
+      const hoverSel = '.pivot-ribbon a, .chapter-dot, .hero-dl-btn, .hero-sec-btn, .live-tile-3d, .step-metro-tile, .compat-tile, .creator-action-tile, .wp-rect-btn, .wp-circle-btn, #langToggle';
+      document.addEventListener('mouseover', (e) => {
+        if (e.target.closest?.(hoverSel) && !e.relatedTarget?.closest?.(hoverSel)) {
+          playSfx('focus');
+        }
+      }, { passive: true });
+
+      // Action sounds
+      document.addEventListener('click', (e) => {
+        const el = e.target.closest?.('a, button');
+        if (!el || el === btn) return;
+        if (el.matches('.pivot-ribbon a, .chapter-dot, .step-metro-tile, #langToggle')) {
+          playSfx('pivot');
+        } else if (el.matches('#asidePrev, .wp-circle-btn[href="#que-es"]')) {
+          playSfx('back');
+        } else if (el.matches('#wpMoreBtn')) {
+          const isOpen = document.getElementById('wpDrawer')?.classList.contains('open');
+          playSfx(isOpen ? 'pivot' : 'back');
+        } else if (el.matches('#donateBtn, #shareBtn, #wpShareBtn, .creator-action-tile, .ct-search-link, .hero-sec-btn')) {
+          playSfx('confirm');
+        } else if (el.matches('#asideNext, .dot, .feat-dot')) {
+          playSfx('focus');
+        }
+      });
+    })();
+
+    // Spectacular 3-Second Xbox 360 Countdown + Particle Burst + Auto-Download
+    (function initDownloadCelebration() {
+      const fxLayer = document.getElementById('dlFxLayer');
+      const toast = document.getElementById('dlToast');
+      const toastName = document.getElementById('dlToastName');
+      const headline = document.getElementById('dlHeadline');
+      const toastKicker = document.getElementById('dlToastKicker');
+      const progFill = document.getElementById('dlProgFill');
+      const ringArc = document.getElementById('dlRingArc');
+      const countNum = document.getElementById('dlCountNum');
+      const orbEl = document.getElementById('dlOrb');
+      const hintEl = document.getElementById('dlHint');
+      const heroDl = document.getElementById('downloadBtn');
+      const heroDlText = heroDl?.querySelector('span[data-i18n="btn_download"]');
+      let countTimer = null;
+      let hideTimer = null;
+      let btnResetTimer = null;
+
+      function emitBurst(cx, cy, count = 28) {
+        const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        if (!fxLayer || reduced) return;
+        [0, 95, 190].forEach((delay, idx) => {
+          setTimeout(() => {
+            const w = document.createElement('span');
+            w.className = 'dl-shockwave' + (idx === 1 ? ' w-white' : '');
+            w.style.left = `${cx}px`;
+            w.style.top = `${cy}px`;
+            fxLayer.appendChild(w);
+            setTimeout(() => w.remove(), 850);
+          }, delay);
+        });
+        const colors = ['#ffffff', '#d9f2d9', '#ffffff', '#9bd89b', '#ffffff'];
+        for (let i = 0; i < count; i++) {
+          const p = document.createElement('span');
+          p.className = 'dl-spark';
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
+          const dist = 70 + Math.random() * 145;
+          const tx = Math.cos(angle) * dist;
+          const ty = Math.sin(angle) * dist - 14;
+          const sz = 5 + Math.random() * 6;
+          const dur = 0.62 + Math.random() * 0.36;
+          p.style.left = `${cx}px`;
+          p.style.top = `${cy}px`;
+          p.style.setProperty('--tx', `${tx.toFixed(1)}px`);
+          p.style.setProperty('--ty', `${ty.toFixed(1)}px`);
+          p.style.setProperty('--sz', `${sz.toFixed(1)}px`);
+          p.style.setProperty('--dur', `${dur.toFixed(2)}s`);
+          p.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 320)}deg`);
+          p.style.setProperty('--clr', colors[i % colors.length]);
+          if (i % 3 === 0) p.style.borderRadius = '50%';
+          fxLayer.appendChild(p);
+          setTimeout(() => p.remove(), Math.ceil(dur * 1000) + 80);
+        }
+      }
+
+      // Each countdown beat tells the next line of the story, rising in from below.
+      function setStory(text) {
+        if (!headline) return;
+        headline.textContent = text;
+        headline.classList.remove('beat');
+        void headline.offsetWidth;
+        headline.classList.add('beat');
+      }
+
+      function pulseNum(text) {
+        if (!countNum) return;
+        countNum.textContent = text;
+        countNum.classList.remove('pop');
+        void countNum.offsetWidth;
+        countNum.classList.add('pop');
+        setTimeout(() => countNum.classList.remove('pop'), 220);
+      }
+
+      // Closes the takeover; if the countdown is still running this cancels the download.
+      function closeScreen() {
+        clearInterval(countTimer);
+        clearTimeout(hideTimer);
+        toast?.classList.remove('show');
+        document.body.style.overflow = '';
+        if (heroDl) heroDl.classList.remove('is-launched');
+        if (heroDlText) heroDlText.textContent = I18N[lang].btn_download;
+      }
+      toast?.addEventListener('click', closeScreen);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && toast?.classList.contains('show')) closeScreen();
+      });
+
+      function startCountdown(btnEl, url) {
+        clearInterval(countTimer);
+        clearTimeout(hideTimer);
+        clearTimeout(btnResetTimer);
+
+        const rect = btnEl.getBoundingClientRect();
+        const ox = rect.left + rect.width / 2;
+        const oy = rect.top + rect.height / 2;
+        emitBurst(ox, oy, 26);
+        if (toast) {
+          toast.style.setProperty('--ox', `${ox}px`);
+          toast.style.setProperty('--oy', `${oy}px`);
+          document.body.style.overflow = 'hidden';
+        }
+        if (hintEl) hintEl.textContent = I18N[lang].dl_cancel;
+
+        const match = (url || '').match(/([^/]+\.zip)$/i);
+        if (toastName) toastName.textContent = match ? match[1] : 'Blue360_v3.4.0.zip';
+
+        let sec = 3;
+        if (toast) {
+          toast.classList.remove('show');
+          if (progFill) {
+            progFill.style.transition = 'none';
+            progFill.style.width = '0%';
+          }
+          if (ringArc) {
+            ringArc.style.transition = 'none';
+            ringArc.style.strokeDashoffset = '163.4';
+          }
+          void toast.offsetWidth;
+          if (progFill) progFill.style.transition = '';
+          if (ringArc) ringArc.style.transition = 'stroke-dashoffset 3s linear';
+          toast.classList.add('show');
+          requestAnimationFrame(() => {
+            if (ringArc) ringArc.style.strokeDashoffset = '0';
+          });
+        }
+
+        const updateStep = (n) => {
+          if (n > 0) {
+            window.__playSfx?.('focus');
+            pulseNum(String(n));
+            setStory(I18N[lang].dl_story[3 - n]);
+            if (toastKicker) toastKicker.textContent = I18N[lang].dl_toast_prep.replace('{n}', n);
+            if (heroDl && heroDlText) {
+              heroDl.classList.add('is-launched');
+              heroDlText.textContent = I18N[lang].dl_prep_fmt.replace('{n}', n);
+            }
+          } else {
+            clearInterval(countTimer);
+            window.__playSfx?.('confirm');
+            setTimeout(() => window.__playSfx?.('pivot'), 140);
+            pulseNum('✓');
+            if (hintEl) hintEl.textContent = I18N[lang].dl_close;
+            setStory(I18N[lang].dl_headline_done);
+            if (toastKicker) toastKicker.textContent = I18N[lang].dl_toast_kicker;
+            if (heroDlText) heroDlText.textContent = I18N[lang].dl_started;
+            if (orbEl) {
+              const r = orbEl.getBoundingClientRect();
+              emitBurst(r.left + r.width / 2, r.top + r.height / 2, 32);
+            }
+            // Start the real ZIP download cleanly after countdown finishes
+            if (url) {
+              const a = document.createElement('a');
+              a.href = url;
+              a.rel = 'noopener';
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+            }
+            btnResetTimer = setTimeout(() => {
+              if (heroDl) heroDl.classList.remove('is-launched');
+              if (heroDlText) heroDlText.textContent = I18N[lang].btn_download;
+            }, 2200);
+            hideTimer = setTimeout(closeScreen, 3400);
+          }
+        };
+
+        updateStep(sec);
+        countTimer = setInterval(() => {
+          sec -= 1;
+          updateStep(sec);
+        }, 1000);
+      }
+
+      document.querySelectorAll('#downloadBtn, #wpDownload').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          const url = btn.getAttribute('href') || '';
+          startCountdown(btn, url);
+        });
+      });
     })();
 
     buildCarousel();
