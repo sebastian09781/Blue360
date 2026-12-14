@@ -1,4 +1,5 @@
 #include "hci_transport_xb360.h"
+#include "bt360_rtk_fw.h"
 #include "bt360_usb_hid.h"
 #include "bt360_xinput.h"
 #include "bt360_detour.h"
@@ -1332,6 +1333,22 @@ VOID BtUsb_PollPassive(VOID) {
         /* CSR8510 REV_2520 quirk logging on non-zero Command Complete / Status and raw Inquiry events */
         if (localPkt.type == HCI_EVENT_PACKET && localPkt.len >= 3u) {
             uint8_t evt = localPkt.data[0];
+            BtRtk_OnHciEvent(localPkt.data, localPkt.len);
+            /* Controller identity: HCI_Read_Local_Version_Information (0x1001) and, on Realtek, the vendor
+               Read ROM Version (0xFC6D) - which chip and firmware the dongle has, as Linux btrtl picks them. */
+            if (evt == 0x0Eu && localPkt.len >= 14u && localPkt.data[3] == 0x01u && localPkt.data[4] == 0x10u) {
+                BtLog_Printf("HCI VERSION: status=0x%02X hci_ver=0x%02X hci_rev=0x%04X lmp_ver=0x%02X manuf=0x%04X lmp_subver=0x%04X",
+                             (unsigned)localPkt.data[5], (unsigned)localPkt.data[6],
+                             (unsigned)(localPkt.data[7] | (localPkt.data[8] << 8)), (unsigned)localPkt.data[9],
+                             (unsigned)(localPkt.data[10] | (localPkt.data[11] << 8)),
+                             (unsigned)(localPkt.data[12] | (localPkt.data[13] << 8)));
+            } else if (evt == 0x0Eu && localPkt.len >= 6u && localPkt.data[3] == 0x6Du && localPkt.data[4] == 0xFCu) {
+                BtLog_Printf("HCI RTK ROM VERSION: status=0x%02X rom_version=%u (len=%u)",
+                             (unsigned)localPkt.data[5], (unsigned)(localPkt.len >= 7u ? localPkt.data[6] : 0xFFu),
+                             (unsigned)localPkt.len);
+            } else if (evt == 0x01u && localPkt.len >= 3u) {
+                BtLog_Printf("HCI INQUIRY COMPLETE: status=0x%02X", (unsigned)localPkt.data[2]);
+            }
             if (evt == 0x0Eu && localPkt.len >= 6u && localPkt.data[5] != 0x00u) {
                 uint16_t op = (uint16_t)((uint16_t)localPkt.data[3] | ((uint16_t)localPkt.data[4] << 8));
                 BtLog_Printf("HCI QUIRK: Command_Complete op=0x%04X status=0x%02X",
