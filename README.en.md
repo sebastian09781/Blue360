@@ -30,6 +30,12 @@ Use **modern wireless controllers** (Xbox One/Series, PS3, PS4, PS5, Switch Pro,
 
 Just plug in an affordable USB Bluetooth adapter (like **CSR8510 A10**) and **Blue360 installs the plugin for you automatically**.
 
+<p align="center">
+  <a href="https://sebastian09781.github.io/Blue360/"><img src="assets/web/web_desktop.jpg" alt="Blue360 official website: install guide, gallery and download" width="840" /></a>
+  <br />
+  <sub>Official site with install guide, gallery and download: <a href="https://sebastian09781.github.io/Blue360/">sebastian09781.github.io/Blue360</a></sub>
+</p>
+
 > [!WARNING]
 > **Blue360 is in beta.** Known issue: **do not unplug the USB Bluetooth adapter while a controller is connected** (turn off your controller first). Provided *"as is"* without warranty ([LICENSE](LICENSE.md)), not affiliated with Microsoft.
 

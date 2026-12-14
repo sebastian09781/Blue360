@@ -38,6 +38,12 @@ Solo necesitas un adaptador Bluetooth USB económico (como el clásico **CSR8510
 - ⚡ **Todo en la Guía Xbox (Multimedia Blue360):** conecta o desconecta tus dispositivos en **1 clic**, empareja uno nuevo sin salir del juego y controla tu música y volúmenes desde la propia Guía.
 - 🔄 **Se instala y se actualiza solo:** sin editar archivos a mano y con actualizaciones integradas desde la misma app.
 
+<p align="center">
+  <a href="https://sebastian09781.github.io/Blue360/"><img src="assets/web/web_desktop.jpg" alt="Web oficial de Blue360: guía de instalación, galería y descarga" width="840" /></a>
+  <br />
+  <sub>Web oficial con guía de instalación, galería y descarga: <a href="https://sebastian09781.github.io/Blue360/">sebastian09781.github.io/Blue360</a></sub>
+</p>
+
 > [!WARNING]
 > **Blue360 está en beta.** Puede tener fallos y, en casos raros, congelar la consola. Caso conocido: **no desconectes el adaptador Bluetooth USB mientras haya un control conectado** (apaga primero el control). Se ofrece *"tal cual"*, sin garantía ([LICENSE](LICENSE.md)), y no tiene relación con Microsoft.
 
