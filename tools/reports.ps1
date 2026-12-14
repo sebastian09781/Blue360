@@ -12,6 +12,7 @@ $node = "C:\Program Files\nodejs\node.exe"
 # El npx normal falla en este PC ('"node" no se reconoce') y el wrangler global esta roto: se llama npx-cli directo.
 $npx = "C:\Program Files\nodejs\node_modules\npm\bin\npx-cli.js"
 $env:Path = "C:\Program Files\nodejs;" + $env:Path
+$env:NPM_CONFIG_UPDATE_NOTIFIER = "false"   # su aviso sale por stderr y con "Stop" aborta el script
 
 function Invoke-Wrangler([string[]]$a) {
     Push-Location $worker

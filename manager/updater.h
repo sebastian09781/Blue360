@@ -4,7 +4,7 @@
 #include <xtl.h>
 
 /* Installed version. tools/sign_release.py refuses to publish a version that is not greater. */
-#define BLUE360_VERSION "3.4.0"
+#define BLUE360_VERSION "3.4.1"
 
 typedef enum _UPD_STATE {
     UPD_IDLE = 0,
