@@ -116,7 +116,7 @@ static uint32_t rtk_parse_epatch(const uint8_t* fw, uint32_t fwLen) {
         uint8_t length = *--p;
         uint8_t data   = *--p;
         if (opcode == 0xFFu) break;
-        if (length == 0u) return 0u;
+        if (length == 0u || (uint32_t)(p - fw) < length) return 0u;   /* a bad length must not walk before the buffer */
         if (opcode == 0u && length == 1u) { projectId = data; break; }
         p -= length;
     }
