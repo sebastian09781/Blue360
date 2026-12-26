@@ -2691,8 +2691,15 @@ uint8_t l2cap_create_channel(btstack_packet_handler_t channel_packet_handler, bd
     uint16_t local_mtu = btstack_min(mtu, l2cap_max_mtu());
 
 	// determine security level based on psm (A2DP/AVDTP + AVRCP/AVCTP require LEVEL_2 SSP encryption for Samsung Buds / Apple Beats)
-	const gap_security_level_t security_level = (psm == BLUETOOTH_PSM_AVDTP || psm == BLUETOOTH_PSM_AVCTP) ? LEVEL_2
+	gap_security_level_t security_level = (psm == BLUETOOTH_PSM_AVDTP || psm == BLUETOOTH_PSM_AVCTP) ? LEVEL_2
 	    : (l2cap_security_level_0_allowed_for_PSM(psm) ? LEVEL_0 : gap_get_security_level());
+	// Blue360: pairing already requested on this link -> HID channels wait for it
+	if (psm == BLUETOOTH_PSM_HID_CONTROL || psm == BLUETOOTH_PSM_HID_INTERRUPT){
+	    const hci_connection_t * hid_link = hci_connection_for_bd_addr_and_type(address, BD_ADDR_TYPE_ACL);
+	    if ((hid_link != NULL) && (hid_link->requested_security_level > security_level)){
+	        security_level = hid_link->requested_security_level;
+	    }
+	}
 	log_info("create channel addr %s psm 0x%x mtu %u -> local mtu %u, sec level %u", bd_addr_to_str(address), psm, mtu, local_mtu, (int) security_level);
 
     l2cap_channel_t * channel = l2cap_create_channel_entry(channel_packet_handler, L2CAP_CHANNEL_TYPE_CLASSIC, address, BD_ADDR_TYPE_ACL, psm, local_mtu, security_level);

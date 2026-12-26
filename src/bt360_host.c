@@ -991,6 +991,15 @@ static VOID request_t4_bond(const BT_ACTIVE_PAD* pad, hci_con_handle_t handle) {
     gap_request_security_level(handle, LEVEL_2);
 }
 
+/* Licensed Switch pads ("Lic3 Pro Controller") follow GAP 5.2.2.2: an HID channel request on an unencrypted link
+ * makes them drop it with 0x05 (authentication failure). Pair as soon as the link is up; l2cap_create_channel
+ * then holds the HID channels back until the link is encrypted. */
+static VOID request_licensed_switch_bond(const BT_ACTIVE_PAD* pad, hci_con_handle_t handle) {
+    if (pad == NULL || pad->isBle || pad->padType != BT_PAD_SWITCH_PRO || strncmp(pad->name, "Lic", 3) != 0) return;
+    BtLog_Printf("CLASSIC BOND: '%s' handle=0x%04X -> pidiendo seguridad LEVEL_2.", pad->name, (unsigned)handle);
+    gap_request_security_level(handle, LEVEL_2);
+}
+
 /* --- BTstack Event Handlers (all run strictly at PASSIVE_LEVEL on worker thread!) --- */
 static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size) {
     uint8_t  subevent;
@@ -1884,6 +1893,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                     g_lastIncomingAudioHandle = handle;
                     g_lastIncomingAudioValid  = TRUE;
                 }
+                request_licensed_switch_bond(find_pad_by_addr(addr), handle);
             }
             break;
         }
