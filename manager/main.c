@@ -331,6 +331,7 @@ static BOOL                   g_portOn[4];
 static int                    g_remapRow     = 0;
 static int                    g_remapScroll  = 0;
 static int                    g_remapPreset  = 0;
+static BOOL                   g_remapWaitRelease = FALSE; /* mapping just changed: ignore input until all is released */
 static int                    g_optSel       = 0;
 
 static BOOL                   g_confirmExit   = FALSE;
@@ -3259,6 +3260,13 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
         }
     }
 
+    /* A new mapping changes what a button still held down reports: with the Nintendo preset the X that applied it
+     * turns into Y, which resets the profile again. Start over once everything is released. */
+    if (g_remapWaitRelease) {
+        if (gp->wButtons != 0u || gp->bLeftTrigger > 60u || gp->bRightTrigger > 60u) return TRUE;
+        g_remapWaitRelease = FALSE;
+    }
+
     /* Step-by-step Button Mapping Wizard (for generic controllers) */
     if (g_wizardActive) {
         DWORD now = GetTickCount();
@@ -3296,6 +3304,7 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
                 g_editProf.isUsb = g_ports[g_remapPort].isUsb;
                 memcpy(g_editProf.deviceId, g_ports[g_remapPort].deviceId, 6u);
                 g_ipc.SetRemapProfile(&g_editProf);
+                g_remapWaitRelease = TRUE;
             }
             play_sfx(SFX_CONFIRM);
             set_toast(L(S_T_WIZ_DONE));
@@ -3318,6 +3327,7 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
                 g_editProf.btnMap[g_remapRow] = (uint8_t)phys;
                 g_capturing = FALSE;
                 if (g_ipc.SetRemapBypass) g_ipc.SetRemapBypass(FALSE);
+                g_remapWaitRelease = TRUE;
                 play_sfx(SFX_CONFIRM);
                 set_toast(L(S_T_CAPTURED));
             }
@@ -3686,6 +3696,7 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
             if (g_ports[g_remapPort].active && g_ipc.ApplyRemapPreset) {
                 g_remapPreset = (g_remapPreset + 1) % 3;
                 g_ipc.ApplyRemapPreset(g_ports[g_remapPort].deviceId, g_ports[g_remapPort].isUsb, (DWORD)g_remapPreset);
+                g_remapWaitRelease = TRUE;
                 reload_edit_profile();
                 play_sfx(SFX_CONFIRM);
                 set_toast(L(S_T_PRESET));
@@ -3700,6 +3711,7 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
                 g_editProf.isUsb = g_ports[g_remapPort].isUsb;
                 memcpy(g_editProf.deviceId, g_ports[g_remapPort].deviceId, 6u);
                 g_ipc.SetRemapProfile(&g_editProf);
+                g_remapWaitRelease = TRUE;
                 play_sfx(SFX_CONFIRM);
                 set_toast(L(S_T_SAVED));
             } else {
@@ -3710,6 +3722,7 @@ static BOOL handle_input(const XINPUT_GAMEPAD* gp, const XINPUT_GAMEPAD* prev) {
         if (pressed & XINPUT_GAMEPAD_Y) {
             if (g_ports[g_remapPort].active && g_ipc.ResetRemapProfile) {
                 g_ipc.ResetRemapProfile(g_ports[g_remapPort].deviceId);
+                g_remapWaitRelease = TRUE;
                 reload_edit_profile();
                 play_sfx(SFX_BACK);
                 set_toast(L(S_T_RESET));
