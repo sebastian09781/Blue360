@@ -553,7 +553,13 @@ static VOID enqueue_rnr(const uint8_t addr[6], uint8_t psrm, uint16_t clkOff) {
 }
 
 /* Realtek RTL8761BU firmware: a Create Connection sent while a Remote Name Request runs never completes and leaves
- * paging and inquiry dead until the dongle is reset. Audio connects wait for this flag; names wait for connects. */
+ * paging and inquiry dead until the dongle is reset. Audio connects wait for this flag; names wait for connects.
+ * Classic pads wait the same way: g_padConnPending holds the picked pad until the name request is done. */
+static BOOL    g_padConnPending = FALSE;
+static uint8_t g_padConnAddr[6];
+static char    g_padConnName[BT360_IPC_NAME_LEN];
+static DWORD   g_padConnDeadline = 0;
+
 BOOL BtHost_NameRequestBusy(VOID) {
     return g_rnrBusy;
 }
@@ -561,7 +567,7 @@ BOOL BtHost_NameRequestBusy(VOID) {
 static BOOL pump_next_rnr(VOID) {
     ULONG i;
     if (g_rnrBusy || !g_btstackWorking) return FALSE;
-    if (BtAudio_GetState() == BT360_AUDIO_STATE_CONNECTING) return FALSE;
+    if (BtAudio_GetState() == BT360_AUDIO_STATE_CONNECTING || g_padConnPending) return FALSE;
     for (i = 0; i < 8u; i++) {
         if (g_rnrQueue[i].pending) {
             g_rnrQueue[i].pending = FALSE;
@@ -817,6 +823,7 @@ static VOID host_start_scan_internal(DWORD durationSec, BOOL autoConnect) {
     g_resumeScanOnFail  = autoConnect;
     g_scanPhase         = SCAN_PHASE_GIAC;
     g_rnrBusy           = FALSE;
+    g_padConnPending    = FALSE;
     g_bleDiagCount      = 0;
     memset(g_rnrQueue, 0, sizeof(g_rnrQueue));
     g_scanEndTick       = GetTickCount() + durationSec * 1000u;
@@ -840,6 +847,16 @@ static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType
 
     if (!g_btstackWorking || find_pad_by_addr(addr) != NULL ||
         (addrType != BT360_ADDR_CLASSIC && !hci_le_supported())) {
+        return;
+    }
+
+    if (addrType == BT360_ADDR_CLASSIC && g_rnrBusy) {
+        memcpy(g_padConnAddr, addr, 6u);
+        memset(g_padConnName, 0, sizeof(g_padConnName));
+        if (name != NULL) strncpy(g_padConnName, name, BT360_IPC_NAME_LEN - 1u);
+        g_padConnPending  = TRUE;
+        g_padConnDeadline = GetTickCount() + 8000u;
+        BtLog_Printf("BT360: Peticion de nombre en curso -> conexion del mando en espera.");
         return;
     }
 
@@ -891,6 +908,36 @@ static VOID host_connect_device_internal(const uint8_t addr[6], uint8_t addrType
             free_active_pad(pad);
         }
     }
+}
+
+/* Page the pad that waited for a remote name request; the request may have told us its name meanwhile */
+static VOID pump_pending_pad_connect(VOID) {
+    char  name[BT360_IPC_NAME_LEN];
+    ULONG k;
+    KIRQL oldIrql;
+    if (!g_padConnPending) return;
+    if (!g_btstackWorking) {
+        g_padConnPending = FALSE;
+        return;
+    }
+    if (g_rnrBusy) {
+        if ((int32_t)(GetTickCount() - g_padConnDeadline) < 0) return;
+        BtLog_Printf("BT360: La peticion de nombre no termina -> conectando igualmente.");
+        g_rnrBusy = FALSE;
+    }
+    memcpy(name, g_padConnName, sizeof(name));
+    if (name[0] == '\0') {
+        oldIrql = KfAcquireSpinLock(&g_ipcLock);
+        for (k = 0; k < g_discoveredCount; k++) {
+            if (memcmp(g_discovered[k].bdAddr, g_padConnAddr, 6) == 0) {
+                memcpy(name, g_discovered[k].name, BT360_IPC_NAME_LEN);
+                break;
+            }
+        }
+        KfReleaseSpinLock(&g_ipcLock, oldIrql);
+    }
+    g_padConnPending = FALSE;
+    host_connect_device_internal(g_padConnAddr, BT360_ADDR_CLASSIC, name[0] ? name : NULL, BT_PAD_UNKNOWN);
 }
 
 /* Send controller-specific post-connect handshake (DualSense 0x05, DS4 0x02, Switch Pro 0x03 0x30, DS3 0xF4) */
@@ -2442,6 +2489,8 @@ VOID BtHost_TickPassive(VOID) {
             }
         }
     }
+
+    pump_pending_pad_connect();
 
     /* Time-sliced Classic <-> BLE scan with safety timeout fallback on BOTH phases + auto-stop timer */
     if (g_scanning) {
