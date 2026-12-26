@@ -226,6 +226,28 @@ const char* Inst_IniPath(int i) {
     return (i >= 0 && i < INST_INI_COUNT) ? g_iniPaths[i] : NULL;
 }
 
+BOOL Inst_IniHasPlugin(int i) {
+    INI_LINE l;
+    DWORD    len = 0;
+    size_t   pos, n;
+    BOOL     inPlugins = FALSE, found = FALSE;
+    BYTE*    ini = read_file(g_iniPaths[i], &len, INST_INI_CAP);
+    if (ini == NULL) return FALSE;
+    for (pos = 0; pos < len; pos += n) {
+        n = next_line((const char*)ini + pos, len - pos, &l);
+        if (is_section(&l)) inPlugins = (ci_find(l.p, l.len, "[plugins]") != NULL);
+        else if (inPlugins && l.slot != 0 && is_ours(&l)) found = TRUE;
+    }
+    free(ini);
+    return found;
+}
+
+extern WORD* XboxKrnlVersion; /* xboxkrnl data export: major, minor, build, qfe */
+
+WORD Inst_KernelBuild(VOID) {
+    return XboxKrnlVersion[2];
+}
+
 BOOL Inst_LaunchIniExists(VOID) {
     int i;
     for (i = 0; i < INST_INI_COUNT; i++) {

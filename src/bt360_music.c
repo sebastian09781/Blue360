@@ -567,6 +567,10 @@ VOID BtMusic_TickPassive(VOID) {
     }
 }
 
+DWORD BtMusic_GetState(VOID) {
+    return g_state;
+}
+
 DWORD BtMusic_GetVolume(VOID) {
     return g_musVol;
 }

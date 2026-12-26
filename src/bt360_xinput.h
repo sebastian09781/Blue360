@@ -43,6 +43,7 @@ VOID BtXInput_CaptureReport(int slot, const uint8_t* report, uint16_t len, const
 BOOL BtXInput_GetRawCapture(DWORD userIndex, BT360_IPC_RAW_CAPTURE* out);
 BOOL BtXInput_TriggerTestRumble(DWORD userIndex, uint8_t left, uint8_t right, DWORD durationMs);
 VOID BtXInput_TickTestRumble(VOID);
+VOID BtXInput_TickPower(VOID); /* worker: low battery notice and 15 min idle power-off */
 
 /* Native Xbox 360 toast notification via XNotifyQueueUI (xam ord 656) */
 VOID BtXInput_Notify(const WCHAR* message);

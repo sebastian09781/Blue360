@@ -20,7 +20,8 @@ BOOL BtUsb_IsDongleReady(VOID);
 VOID BtUsb_LogStuckTransfers(VOID); /* H1 diagnostics */
 VOID BtUsb_LogTraceState(ULONG virtualReads); /* H1 trace heartbeat */
 ULONG BtUsb_GetAttachGeneration(VOID);
-BOOL BtUsb_RecoverStuckBoot(VOID); /* one USB reset per boot of an adapter stuck in HCI init; TRUE if requested */
+BOOL BtUsb_RecoverStuckBoot(VOID); /* USB reset of an adapter stuck in HCI init, 3 per boot; TRUE if requested */
+BOOL BtUsb_NeedsReplug(VOID); /* this kernel cannot take over an adapter plugged in before power-on, and none came since */
 VOID BtUsb_GetDongleInfo(USHORT* vid, USHORT* pid, USHORT* rev, BYTE* epInt, BYTE* epBulkIn, BYTE* epBulkOut);
 /* Last rejected adapter-like USB device and when the last BT dongle matched (ticks, 0 = never) */
 VOID BtUsb_GetDiagInfo(USHORT* skipVid, USHORT* skipPid, BYTE skipCls[4], DWORD* skipTick, DWORD* matchTick);

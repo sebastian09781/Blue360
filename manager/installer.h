@@ -16,6 +16,8 @@ typedef enum _INST_RESULT {
 BOOL        Inst_PluginBundled(VOID);
 BOOL        Inst_LaunchIniExists(VOID);
 const char* Inst_IniPath(int i);            /* launch.ini places checked, in DashLaunch order; NULL past the end */
+BOOL        Inst_IniHasPlugin(int i);       /* that launch.ini has an active line loading bt360.xex */
+WORD        Inst_KernelBuild(VOID);         /* 17559 on the last dashboard */
 INST_RESULT Inst_Install(int* outDisabled); /* outDisabled: UsbdSecPatch/hiddriver360 lines turned off */
 VOID        Inst_Reboot(VOID);              /* full console restart (files written by Inst_Install are already flushed) */
 

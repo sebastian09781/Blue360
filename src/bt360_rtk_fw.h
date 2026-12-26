@@ -3,9 +3,9 @@
  * (e.g. TP-Link UB600, 37AD:0600: an RTL8761BU that comes up but finds no device until patched).
  *
  * A BTstack chipset driver (hci_set_chipset): during HCI init, after Read Local Version, it reads the Realtek ROM
- * version (vendor 0xFC6D), takes the matching patch from rtl_bt/<chip>_fw.bin (Linux linux-firmware layout, epatch
- * v1 "Realtech"), appends rtl_bt/<chip>_config.bin and downloads both with vendor 0xFC20, as Linux btrtl.c does.
- * Without the firmware files, or on any other controller, it does nothing.
+ * version (vendor 0xFC6D), takes the matching patch from the firmware built into the plugin (third_party/realtek,
+ * linux-firmware's epatch v1 "Realtech"), appends its config and downloads both with vendor 0xFC20, as Linux btrtl.c
+ * does. On any other controller it does nothing.
  */
 #ifndef BT360_RTK_FW_H
 #define BT360_RTK_FW_H

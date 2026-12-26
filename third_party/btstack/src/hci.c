@@ -722,7 +722,12 @@ int hci_number_free_acl_slots_for_handle(hci_con_handle_t con_handle){
     // get connection type
     hci_connection_t * connection = hci_connection_for_handle(con_handle);
     if (!connection){
-        log_error("hci_number_free_acl_slots: handle 0x%04x not in connection list", con_handle);
+        // BT360: l2cap asks on every run, log each stale handle once
+        static hci_con_handle_t bt360_last_stale = HCI_CON_HANDLE_INVALID;
+        if (con_handle != bt360_last_stale){
+            bt360_last_stale = con_handle;
+            log_error("hci_number_free_acl_slots: handle 0x%04x not in connection list", con_handle);
+        }
         return 0;
     }
     return hci_number_free_acl_slots_for_connection_type(connection->address_type);
@@ -1958,7 +1963,12 @@ static void hci_initialization_timeout_handler(btstack_timer_source_t * ds){
 
     switch (hci_stack->substate){
         case HCI_INIT_W4_SEND_RESET:
-            log_info("Resend HCI Reset");
+        {
+            // BT360: 1st, 2nd, 4th, 8th... a dead adapter resends every 2.5 s and flooded the log
+            static uint32_t bt360_resends = 0;
+            bt360_resends++;
+            if ((bt360_resends & (bt360_resends - 1u)) == 0u) log_info("Resend HCI Reset (%u)", (unsigned) bt360_resends);
+        }
             hci_stack->substate = HCI_INIT_SEND_RESET;
             hci_stack->num_cmd_packets = 1;
             hci_run();

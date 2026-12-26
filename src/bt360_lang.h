@@ -32,6 +32,8 @@ typedef enum _BT_LSTR {
     BL_GUIDE_MUSIC_VOL,
     BL_GUIDE_GAME_VOL,
     BL_GUIDE_PLAY_ALL,
+    BL_BATTERY_LOW,            /* "%s", percent */
+    BL_REPLUG_ADAPTER,
     BL_COUNT
 } BT_LSTR;
 

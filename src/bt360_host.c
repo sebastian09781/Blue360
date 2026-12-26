@@ -2049,7 +2049,7 @@ static VOID start_btstack_once(VOID) {
 
         /* Initialize HCI with our Xbox 360 USBD transport (ZERO CSR BCCMD chipset driver!) */
         hci_init(BtUsb_GetTransport(), NULL);
-        /* Realtek dongles whose ROM firmware finds nothing get their patch from rtl_bt/ (bt360_rtk_fw.c) */
+        /* Realtek dongles whose ROM firmware finds nothing get their patch here (bt360_rtk_fw.c) */
         hci_set_chipset(BtRtk_GetChipset());
 
         /* Persistent Link Keys + BLE Bonding stored in /Hdd1/bt360_keys.bin */
@@ -2445,6 +2445,16 @@ VOID BtHost_TickPassive(VOID) {
         BtLog_FlushToDisk();
     }
 
+    {
+        static BOOL replugTold = FALSE;
+        if (!replugTold && GetTickCount() >= 45000u && BtUsb_NeedsReplug()) {
+            replugTold = TRUE;
+            BtLog_Printf("USB: kernel %u sin toma de puertos al arrancar -> hay que reconectar el adaptador",
+                         (unsigned)XboxKrnlVersion->Build);
+            BtLang_Notify(BL_REPLUG_ADAPTER);
+        }
+    }
+
     /* Check DualShock 3 / DualShock 4 USB Bluetooth pairing completions */
     if (BtUsb_ConsumeDs3PairedFlag()) {
         g_ds3RecentlyPaired = TRUE;
@@ -2541,9 +2551,9 @@ VOID BtHost_TickPassive(VOID) {
         hci_send_cmd(&bt360_hci_write_conn_accept_timeout, 0x7D00u); /* 20.0 s Connection Accept Timeout (BlueRetro) */
     }
     if (g_btstackPoweredOn && !g_btstackWorking) {
-        /* 3 = adapter stuck in HCI init: one USB reset per boot, re-attach restarts BTstack */
+        /* 3 = adapter stuck in HCI init: USB reset (up to 3 per boot), re-attach restarts BTstack */
         if (bt360_hci_watchdog_tick(GetTickCount()) == 3 && BtUsb_RecoverStuckBoot()) {
-            BtLog_Printf("HCI COMPAT: adaptador atascado iniciando -> reinicio USB del adaptador (una vez).");
+            BtLog_Printf("HCI COMPAT: adaptador atascado iniciando -> reinicio USB del adaptador.");
         }
     }
     if (g_btstackWorking) {
@@ -2567,6 +2577,7 @@ VOID BtHost_TickPassive(VOID) {
     }
     pump_ipc_commands();
     BtXInput_TickTestRumble();
+    BtXInput_TickPower();
     pump_rumble_feedback();
     BtAudio_TickPassive();
     BtUsbHid_TickPassive();

@@ -342,7 +342,7 @@ static VOID PumpTxOnCpu2(VOID) {
 
 /* One-shot USB reset of an adapter whose HCI init stalled (PR #1, now any adapter) */
 static volatile BOOL g_deviceResetRequested = FALSE;
-static BOOL          g_stuckBootResetDone = FALSE;
+static ULONG         g_stuckResets = 0;      /* USB resets of a stuck adapter since boot */
 static PVOID         g_deviceResetNode       = NULL;
 static ULONG         g_deviceResetGeneration = 0;
 
@@ -373,6 +373,37 @@ static VOID UsbTxDpcRoutine(PKDPC_K Dpc, PVOID DeferredContext, PVOID SysArg1, P
     PumpTxOnCpu2();
 }
 
+static volatile BOOL g_cfgZeroSent = FALSE;  /* SET_CONFIGURATION(0) in flight: SET_CONFIGURATION(1) follows */
+static volatile LONG g_txRetryPump = 0;      /* a transfer failed: the worker restarts the TX queues */
+
+static VOID send_set_configuration(USHORT value) {
+    g_usb.ctrlBusy                          = TRUE;
+    g_usb.ctrlTrb.trb.savedEndpoint         = g_usb.ctrlTrb.trb.endpoint;
+    g_usb.ctrlTrb.trb.callback              = OnControlComplete;
+    g_usb.ctrlTrb.trb.flags                 = 1;
+    g_usb.ctrlTrb.trb.buffer                = NULL;
+    g_usb.ctrlTrb.trb.length                = 0;
+    g_usb.ctrlTrb.setupPacket.bmRequestType = 0x00u;
+    g_usb.ctrlTrb.setupPacket.bRequest      = USB_REQ_SET_CONFIGURATION;
+    g_usb.ctrlTrb.setupPacket.wValue        = bt_bswap16(value);
+    g_usb.ctrlTrb.setupPacket.wIndex        = 0x0000u;
+    g_usb.ctrlTrb.setupPacket.wLength       = 0x0000u;
+    UsbdQueueAsyncTransfer(g_usb.device, &g_usb.ctrlTrb);
+}
+
+/* A transfer failed. Never resend from here: with the adapter just pulled out every resend fails at once, and that
+ * loop at DISPATCH_LEVEL could keep USBD from ever handling the removal. The worker thread restarts the queues. */
+static VOID tx_failed(const char* what, NTSTATUS status) {
+    static volatile LONG errors = 0;
+    LONG n = InterlockedIncrement(&errors);
+    if ((n & (n - 1)) == 0) { /* 1st, 2nd, 4th, 8th... */
+        BtLog_Printf("USB %s: Error status=0x%08lX (%ld desde el arranque)", what, (unsigned long)status, (long)n);
+    }
+    g_txRetryPump = 1;
+    InterlockedIncrement(&g_txSentEvents);
+    BtWorker_Wake();
+}
+
 /* Control EP0 transfer completion (CPU 2 @ DISPATCH_LEVEL) */
 static VOID OnControlComplete(PUSB_TRB Trb, NTSTATUS Status) {
     (void)Trb;
@@ -382,13 +413,15 @@ static VOID OnControlComplete(PUSB_TRB Trb, NTSTATUS Status) {
         return;
     }
 
+    if (g_cfgZeroSent) { /* stuck adapter: configuration restarted, whether or not it accepted the 0 */
+        g_cfgZeroSent = FALSE;
+        send_set_configuration(1u);
+        return;
+    }
+
     if (!NT_SUCCESS(Status)) {
-        BtLog_Printf("USB CTRL: Error status=0x%08lX (ready=%d)",
-                     (unsigned long)Status, (int)g_usb.ready);
-        if (g_usb.ready) {
-            InterlockedIncrement(&g_txSentEvents);
-            PumpTxOnCpu2();
-        }
+        if (g_usb.ready) tx_failed("CTRL", Status);
+        else BtLog_Printf("USB CTRL: SET_CONFIGURATION fallo 0x%08lX", (unsigned long)Status);
         return;
     }
 
@@ -584,11 +617,11 @@ static VOID OnBulkOutComplete(PUSB_TRB Trb, NTSTATUS Status) {
     g_usb.bulkOutBusy = FALSE;
     g_bulkOutDoneSeq++;
 
-    if (!NT_SUCCESS(Status) && Status != STATUS_CANCELLED) {
-        BtLog_Printf("USB BULK OUT: Error status=0x%08lX", (unsigned long)Status);
-    }
-
     if (!g_usb.removing && g_usb.attached && g_usb.ready) {
+        if (!NT_SUCCESS(Status)) {
+            tx_failed("BULK OUT", Status);
+            return;
+        }
         InterlockedIncrement(&g_txSentEvents);
         BtWorker_Wake();
         PumpTxOnCpu2();
@@ -862,19 +895,9 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
     g_usb.ctrlEpOpen = TRUE;
     UsbdAddDeviceComplete(DeviceHandle, STATUS_SUCCESS);
 
-    g_usb.ctrlBusy                          = TRUE;
-    g_usb.ctrlTrb.trb.savedEndpoint         = g_usb.ctrlTrb.trb.endpoint;
-    g_usb.ctrlTrb.trb.callback              = OnControlComplete;
-    g_usb.ctrlTrb.trb.flags                 = 1;
-    g_usb.ctrlTrb.trb.buffer                = NULL;
-    g_usb.ctrlTrb.trb.length                = 0;
-    g_usb.ctrlTrb.setupPacket.bmRequestType = 0x00u;
-    g_usb.ctrlTrb.setupPacket.bRequest      = USB_REQ_SET_CONFIGURATION;
-    g_usb.ctrlTrb.setupPacket.wValue        = bt_bswap16(1u);
-    g_usb.ctrlTrb.setupPacket.wIndex        = 0x0000u;
-    g_usb.ctrlTrb.setupPacket.wLength       = 0x0000u;
-
-    UsbdQueueAsyncTransfer(DeviceHandle, &g_usb.ctrlTrb);
+    /* From the 2nd recovery on, a plain port reset was not enough: restart the configuration too */
+    g_cfgZeroSent = (g_stuckResets >= 2u) ? TRUE : FALSE;
+    send_set_configuration(g_cfgZeroSent ? 0u : 1u);
 }
 
 static VOID BtRemoveDevice(PVOID DeviceHandle) {
@@ -1252,13 +1275,18 @@ VOID BtUsb_LogTraceState(ULONG virtualReads) {
 }
 
 BOOL BtUsb_RecoverStuckBoot(VOID) {
-    if (g_stuckBootResetDone || !g_usb.ready) return FALSE;
-    g_stuckBootResetDone = TRUE; /* once per boot: a dongle that still fails stays off instead of looping */
+    if (g_stuckResets >= 3u || !g_usb.ready) return FALSE; /* a dongle that still fails stays off instead of looping */
+    g_stuckResets++;
     g_deviceResetNode       = g_usb.device;
     g_deviceResetGeneration = g_usb.attachGen;
     g_deviceResetRequested  = TRUE;
     KeInsertQueueDpc(&g_txDpc, NULL, NULL);
     return TRUE;
+}
+
+/* An adapter plugged in before power-on is only taken over on retail kernel 17559: elsewhere it has to be replugged */
+BOOL BtUsb_NeedsReplug(VOID) {
+    return (g_pResetAllUnrecognized == NULL && g_usb.attachGen == 0u && !g_usb.attached) ? TRUE : FALSE;
 }
 
 ULONG BtUsb_GetAttachGeneration(VOID) {
@@ -1376,6 +1404,9 @@ VOID BtUsb_PollPassive(VOID) {
     sentCount = InterlockedExchange(&g_txSentEvents, 0);
     if (sentCount > 0) {
         g_btstackPacketHandler(HCI_EVENT_PACKET, (uint8_t*)pktSentEvent, sizeof(pktSentEvent));
+    }
+    if (InterlockedExchange(&g_txRetryPump, 0) != 0) {
+        KeInsertQueueDpc(&g_txDpc, NULL, NULL);
     }
 
     /* 3. Passive watchdog: recover genuinely stuck ctrlBusy / bulkOutBusy (ONLY if 0 completions for 1500 ms!) */

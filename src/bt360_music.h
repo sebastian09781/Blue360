@@ -17,6 +17,7 @@ extern "C" {
 
 VOID  BtMusic_Init(VOID);             /* worker thread, once: starts the music thread */
 VOID  BtMusic_Command(DWORD cmd);     /* any thread: queue a command for the music thread */
+DWORD BtMusic_GetState(VOID);         /* BT360_MUSIC_STATE_* (same values as AVRCP's stopped/playing/paused) */
 VOID  BtMusic_TickPassive(VOID);      /* worker thread: Guide hotkeys */
 DWORD BtMusic_GetVolume(VOID);        /* music volume, 0..100 */
 DWORD BtMusic_GetGameVolume(VOID);    /* game audio volume in the headset, 0..100 */

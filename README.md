@@ -122,14 +122,9 @@ No necesitas saber configurar DashLaunch ni editar archivos de texto: **la app i
 
 ### Adaptadores Realtek RTL8761BU (p. ej. TP-Link UB600)
 
-Algunos adaptadores Realtek arrancan bien pero no encuentran ningún dispositivo hasta que reciben su firmware. Blue360 no incluye archivos de Realtek: descárgalos tú mismo del repositorio oficial **[linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)** (carpeta `rtl_bt`, licencia `LICENSES/LICENCE.rtlwifi_firmware.txt`):
+Algunos adaptadores Realtek arrancan bien pero no encuentran ningún dispositivo hasta que reciben su firmware. Desde la v3.4.2 viene dentro del plugin: no tienes que descargar ni copiar nada. Se carga solo al arrancar (unos 2 s; `bt360.log` muestra las líneas `RTK FW:`).
 
-- `rtl8761bu_fw.bin`
-- `rtl8761bu_config.bin`
-
-En Windows, `get_realtek_fw.bat` (en el zip, dentro de `Apps\Blue360`) descarga y verifica ambos archivos (más la licencia) en `Apps\Blue360\rtl_bt`: ejecútalo antes de copiar la carpeta a la consola.
-
-Cópialos sin cambiar el nombre a **`Hdd1:\Apps\Blue360\rtl_bt\`** y reinicia la consola. El plugin carga el firmware al arrancar (unos 2 s; `bt360.log` muestra las líneas `RTK FW:`). Sin estos archivos, o con cualquier otro adaptador, Blue360 funciona igual que antes.
+El firmware es de Realtek y se distribuye sin modificar, tal como lo publica **[linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)**, bajo su propia licencia: `third_party/realtek/LICENCE.rtlwifi_firmware.txt`.
 
 ---
 

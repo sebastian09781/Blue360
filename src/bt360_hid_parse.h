@@ -52,6 +52,12 @@ uint8_t BtHid_ParseConsumerKeys(const uint8_t* report, uint16_t reportLen,
 /* Extract controller battery percentage + charging bit from Classic HID reports (BT360_BATT_UNKNOWN if N/A) */
 uint8_t BtHid_ExtractBattery(BT360_PAD_TYPE padType, const uint8_t* report, uint16_t reportLen);
 
+/* Battery byte (BT360_BATT_*) -> the 0..3 level of an original pad, or -1 if unknown */
+int BtHid_BatteryLevel(uint8_t batteryInfo);
+
+/* TRUE while the player presses something: buttons, triggers or a stick well past its center noise */
+BOOL BtHid_PadInUse(const XINPUT_GAMEPAD* gp, BOOL guide);
+
 /* Build rumble/LED output reports (returns payload length, or 0 if unsupported) */
 uint16_t BtHid_BuildDs4Rumble(uint8_t* outBuf, uint16_t cap, uint8_t playerIndex, uint8_t left, uint8_t right);
 uint16_t BtHid_BuildDs4UsbRumble(uint8_t* outBuf, uint16_t cap, uint8_t left, uint8_t right);

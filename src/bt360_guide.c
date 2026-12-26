@@ -30,6 +30,7 @@
 
 #define GUIDE_OFF_FLAG   "\\Device\\Harddisk0\\Partition1\\bt360_singuia.flag"
 #define GUIDE_CRASH_FLAG "\\Device\\Harddisk0\\Partition1\\bt360_guia.flag"
+#define GUIDE_CRASH_FLAG2 "\\Device\\Harddisk0\\Partition1\\bt360_guia2.flag" /* one failure already on record */
 #define GUIDE_MAP_FLAG   "\\Device\\Harddisk0\\Partition1\\bt360_guia_mapa.flag"
 #define GUIDE_MAP_FILE   "\\Device\\Harddisk0\\Partition1\\bt360_guia_mapa.txt"
 
@@ -1366,9 +1367,15 @@ VOID BtGuide_Init(VOID) {
         return;
     }
     if (BtFile_Exists(GUIDE_CRASH_FLAG)) {
-        BtLog_Printf("GUIA: la ultima vez la Guia no llego a estabilizarse (Hdd1:\\bt360_guia.flag). "
-                     "Multimedia Blue360 desactivada; borra ese archivo para reintentar.");
-        return;
+        /* Turning the console off within 10 s of opening the Guide leaves the flag too: only two in a row count */
+        if (BtFile_Exists(GUIDE_CRASH_FLAG2)) {
+            BtLog_Printf("GUIA: la Guia no llego a estabilizarse 2 veces seguidas (Hdd1:\\bt360_guia.flag). "
+                         "Multimedia Blue360 desactivada; borra ese archivo para reintentar.");
+            return;
+        }
+        BtLog_Printf("GUIA: la ultima vez no llego a estabilizarse; se intenta una vez mas");
+        flag_file(GUIDE_CRASH_FLAG2, TRUE);
+        flag_file(GUIDE_CRASH_FLAG, FALSE);
     }
     if (!NT_SUCCESS(XexGetModuleHandle("xam.xex", &hXam)) || hXam == NULL) {
         BtLog_Printf("GUIA ERR: sin handle de xam.xex");
@@ -1402,6 +1409,7 @@ VOID BtGuide_TickPassive(VOID) {
     LONG launchIdx;
     if (g_flagArmed && (GetTickCount() - g_flagTick) >= 10000u) {
         flag_file(GUIDE_CRASH_FLAG, FALSE);
+        flag_file(GUIDE_CRASH_FLAG2, FALSE);
         InterlockedExchange(&g_flagArmed, 0);
         BtLog_Printf("GUIA: estable 10 s; bandera anti-bucle borrada");
     }

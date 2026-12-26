@@ -44,7 +44,10 @@ static const char* const g_langStr[BL_COUNT][3] = {
     { "Reproductor Blue360",                            "Blue360 Player",                                "Reprodutor Blue360" },
     { "Volumen de la m\xFA" "sica",                     "Music volume",                                  "Volume da m\xFA" "sica" },
     { "Volumen del juego",                              "Game volume",                                   "Volume do jogo" },
-    { "Reproducir mi m\xFA" "sica",                     "Play my music",                                 "Tocar minhas m\xFA" "sicas" }
+    { "Reproducir mi m\xFA" "sica",                     "Play my music",                                 "Tocar minhas m\xFA" "sicas" },
+    { "Bater\xED" "a baja: %s (%u%%)",                  "Low battery: %s (%u%%)",                        "Bateria fraca: %s (%u%%)" },
+    { "Desconecta y vuelve a conectar el adaptador Bluetooth", "Unplug the Bluetooth adapter and plug it back in",
+      "Desconecte e conecte de novo o adaptador Bluetooth" }
 };
 
 static uint8_t g_langCached  = BT_LANG_ES;

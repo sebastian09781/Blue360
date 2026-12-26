@@ -12,17 +12,13 @@
 #include "krnl_usbd.h"
 #include "bt360_log.h"
 #include "bt360_rtk_fw.h"
+#include "realtek/rtl8761bu.h"
 
 #define RTK_MANUFACTURER        0x005Du
 #define RTK_OPCODE_DOWNLOAD     0xFC20u
 #define RTK_OPCODE_ROM_VERSION  0xFC6Du
 #define HCI_OPCODE_LOCAL_VERSION 0x1001u
 #define RTK_FRAG_LEN            252u
-#define RTK_MAX_FW_BYTES        (64u * 1024u)
-#define RTK_MAX_CFG_BYTES       (4u * 1024u)
-
-/* Firmware files, as linux-firmware's rtl_bt/ folder ships them, next to the Blue360 app. */
-#define RTK_FW_DIR "\\Device\\Harddisk0\\Partition1\\Apps\\Blue360\\rtl_bt\\"
 
 /* Chips this driver patches: ROM identity (before any patch) -> firmware name, as btrtl.c's ic_id_table. */
 typedef struct {
@@ -30,11 +26,16 @@ typedef struct {
     uint16_t    hci_rev;
     uint8_t     hci_ver;
     uint8_t     project_id;     /* the firmware's extension section must name this project */
-    const char* name;           /* rtl_bt/<name>_fw.bin and rtl_bt/<name>_config.bin */
+    const char* name;
+    const uint8_t* fw;          /* linux-firmware's rtl_bt/<name>_fw.bin and _config.bin */
+    uint32_t    fwLen;
+    const uint8_t* cfg;
+    uint32_t    cfgLen;
 } RTK_CHIP;
 
 static const RTK_CHIP g_rtkChips[] = {
-    { 0x8761u, 0x000Bu, 0x0Au, 14u, "rtl8761bu" },  /* 8761BU: TP-Link UB600, ASUS USB-BT500, ... */
+    { 0x8761u, 0x000Bu, 0x0Au, 14u, "rtl8761bu",     /* 8761BU: TP-Link UB500/UB600, ASUS USB-BT500, ... */
+      g_rtl8761bu_fw, sizeof(g_rtl8761bu_fw), g_rtl8761bu_config, sizeof(g_rtl8761bu_config) },
 };
 
 typedef enum {
@@ -56,40 +57,11 @@ static uint8_t        g_lastStatus;
 static const RTK_CHIP* g_chip;
 static uint32_t       g_patchLen, g_sent, g_fragIndex, g_fragCount;
 
-static uint8_t g_fileBuf[RTK_MAX_FW_BYTES];
-static uint8_t g_patch[RTK_MAX_FW_BYTES + RTK_MAX_CFG_BYTES];
+/* A patch is a part of its firmware file, so the largest chip's file + config always holds it */
+static uint8_t g_patch[sizeof(g_rtl8761bu_fw) + sizeof(g_rtl8761bu_config)];
 
 static uint16_t rd16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-
-/* Reads a whole file into buf; returns its length, 0 if missing or larger than max. */
-static uint32_t rtk_read_file(const char* path, uint8_t* buf, uint32_t max) {
-    ANSI_STRING       pathStr;
-    OBJECT_ATTRIBUTES oa;
-    IO_STATUS_BLOCK   iosb;
-    HANDLE            hFile = NULL;
-    LARGE_INTEGER_K   off;
-    NTSTATUS          st;
-
-    RtlInitAnsiString(&pathStr, path);
-    oa.RootDirectory = NULL;
-    oa.ObjectName    = &pathStr;
-    oa.Attributes    = OBJ_CASE_INSENSITIVE;
-    memset(&iosb, 0, sizeof(iosb));
-    st = NtCreateFile(&hFile, FILE_GENERIC_READ | SYNCHRONIZE, &oa, &iosb, NULL, FILE_ATTRIBUTE_NORMAL,
-                      FILE_SHARE_READ, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE);
-    if (!NT_SUCCESS(st) || hFile == NULL) {
-        return 0u;
-    }
-    off.QuadPart = 0;
-    memset(&iosb, 0, sizeof(iosb));
-    st = NtReadFile(hFile, NULL, NULL, NULL, &iosb, buf, max, &off);
-    NtClose(hFile);
-    if (!NT_SUCCESS(st) || iosb.Information == 0u || iosb.Information >= max) {
-        return 0u;   /* a file that fills the buffer may be cut off: refuse it */
-    }
-    return (uint32_t)iosb.Information;
-}
 
 /* epatch v1 ("Realtech"): the patch for chip_id = rom_version + 1, its last 4 bytes replaced by fw_version
    (btrtl.c rtlbt_parse_firmware). Returns the patch length in g_patch, 0 on a bad file. */
@@ -145,29 +117,19 @@ static uint32_t rtk_parse_epatch(const uint8_t* fw, uint32_t fwLen) {
 }
 
 static BOOL rtk_prepare_patch(void) {
-    char     path[128];
-    uint32_t fwLen, cfgLen;
-
-    RtlSnprintf(path, sizeof(path), "%s%s_fw.bin", RTK_FW_DIR, g_chip->name);
-    fwLen = rtk_read_file(path, g_fileBuf, sizeof(g_fileBuf));
-    if (fwLen == 0u) {
-        BtLog_Printf("RTK FW: %s no encontrado -> sigue con el firmware ROM.", path);
-        return FALSE;
-    }
-    g_patchLen = rtk_parse_epatch(g_fileBuf, fwLen);
+    g_patchLen = rtk_parse_epatch(g_chip->fw, g_chip->fwLen);
     if (g_patchLen == 0u) return FALSE;
 
-    /* The config, appended to the patch (btrtl_setup_rtl8723b); optional for these chips. */
-    RtlSnprintf(path, sizeof(path), "%s%s_config.bin", RTK_FW_DIR, g_chip->name);
-    cfgLen = rtk_read_file(path, g_patch + g_patchLen, RTK_MAX_CFG_BYTES);
-    g_patchLen += cfgLen;
+    /* The config goes after the patch (btrtl_setup_rtl8723b) */
+    memcpy(g_patch + g_patchLen, g_chip->cfg, g_chip->cfgLen);
+    g_patchLen += g_chip->cfgLen;
 
     g_sent      = 0u;
     g_fragIndex = 0u;
     g_fragCount = g_patchLen / RTK_FRAG_LEN + 1u;
     BtLog_Printf("RTK FW: %s rom_version=%u -> parche %lu B + config %lu B en %lu fragmentos.",
-                 g_chip->name, (unsigned)g_romVersion, (unsigned long)(g_patchLen - cfgLen),
-                 (unsigned long)cfgLen, (unsigned long)g_fragCount);
+                 g_chip->name, (unsigned)g_romVersion, (unsigned long)(g_patchLen - g_chip->cfgLen),
+                 (unsigned long)g_chip->cfgLen, (unsigned long)g_fragCount);
     return TRUE;
 }
 

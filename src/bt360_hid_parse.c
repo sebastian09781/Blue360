@@ -674,6 +674,19 @@ BOOL BtHid_ParseUsbReport(BT360_PAD_TYPE padType, uint16_t vid, uint16_t pid, co
     return BtHid_ParseReport(padType, report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide);
 }
 
+int BtHid_BatteryLevel(uint8_t batteryInfo) {
+    uint8_t pct = (uint8_t)(batteryInfo & 0x7Fu);
+    if (batteryInfo == 0xFFu) return -1;
+    return (pct >= 70u) ? 3 : (pct >= 40u) ? 2 : (pct >= 15u) ? 1 : 0;
+}
+
+BOOL BtHid_PadInUse(const XINPUT_GAMEPAD* gp, BOOL guide) {
+    const int s = 12000; /* worn sticks rest well below this */
+    return (guide || gp->wButtons != 0u || gp->bLeftTrigger > 30u || gp->bRightTrigger > 30u ||
+            gp->sThumbLX > s || gp->sThumbLX < -s || gp->sThumbLY > s || gp->sThumbLY < -s ||
+            gp->sThumbRX > s || gp->sThumbRX < -s || gp->sThumbRY > s || gp->sThumbRY < -s) ? TRUE : FALSE;
+}
+
 uint8_t BtHid_ExtractBattery(BT360_PAD_TYPE padType, const uint8_t* report, uint16_t reportLen) {
     if (report == NULL || reportLen == 0u) {
         return 0xFFu;

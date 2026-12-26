@@ -1093,6 +1093,8 @@ static void avrcp_common_packet_handler(uint8_t packet_type, uint16_t channel, u
             BtLog_Printf("AUDIO AVRCP: Conectado cid=0x%04X -> registrando Volume Sync (%lu%%, modo silencioso)!",
                          (unsigned)cid, (unsigned long)g_volume);
             avrcp_controller_enable_notification(cid, AVRCP_NOTIFICATION_EVENT_VOLUME_CHANGED);
+            /* the headset follows the music state, so its button sends PLAY or PAUSE as it should */
+            avrcp_target_support_event(cid, AVRCP_NOTIFICATION_EVENT_PLAYBACK_STATUS_CHANGED);
             break;
         }
         case AVRCP_SUBEVENT_CONNECTION_RELEASED: {
@@ -1201,7 +1203,25 @@ static void avrcp_target_event_handler(uint8_t packet_type, uint16_t channel, ui
             g_volDirty     = TRUE;
             g_volDirtyTick = GetTickCount();
             g_avrcpVolPush = TRUE;
+        } else if (opId == AVRCP_OPERATION_ID_PLAY || opId == AVRCP_OPERATION_ID_PAUSE ||
+                   opId == AVRCP_OPERATION_ID_STOP || opId == AVRCP_OPERATION_ID_FORWARD ||
+                   opId == AVRCP_OPERATION_ID_BACKWARD) {
+            DWORD st = BtMusic_GetState();
+            BtLog_Printf("AUDIO AVRCP TG: boton 0x%02X (musica %lu)", (unsigned)opId, (unsigned long)st);
+            if (opId == AVRCP_OPERATION_ID_PLAY) {
+                BtMusic_Command(BT360_MUSIC_PAUSE); /* toggles: some headsets only ever send PLAY */
+            } else if (st == BT360_MUSIC_STATE_STOPPED) {
+                return; /* earbuds send PAUSE when taken out of the ear: that must not start the music */
+            } else if (opId == AVRCP_OPERATION_ID_PAUSE) {
+                if (st == BT360_MUSIC_STATE_PLAYING) BtMusic_Command(BT360_MUSIC_PAUSE);
+            } else {
+                BtMusic_Command((opId == AVRCP_OPERATION_ID_STOP) ? BT360_MUSIC_STOP :
+                                (opId == AVRCP_OPERATION_ID_FORWARD) ? BT360_MUSIC_NEXT : BT360_MUSIC_PREV);
+            }
         }
+    } else if (subevent == AVRCP_SUBEVENT_PLAY_STATUS_QUERY) {
+        avrcp_target_play_status(avrcp_subevent_play_status_query_get_avrcp_cid(packet), 0xFFFFFFFFu, 0xFFFFFFFFu,
+                                 (avrcp_playback_status_t)BtMusic_GetState());
     }
 }
 
@@ -1413,6 +1433,10 @@ VOID BtAudio_TickPassive(VOID) {
     /* Advance AVRCP ready fallback if headset ignores GET_CAPABILITIES */
     if (g_avrcpConnected && !g_avrcpReady && (int32_t)(now - g_avrcpReadyFallback) >= 0) {
         g_avrcpReady = TRUE;
+    }
+
+    if (g_avrcpConnected && g_avrcpCid != 0u) { /* does nothing while the state is the same */
+        avrcp_target_set_playback_status(g_avrcpCid, (avrcp_playback_status_t)BtMusic_GetState());
     }
 
     /* Push pending Absolute Volume update with 50 ms retry on COMMAND_DISALLOWED (Option B silent sync!) */

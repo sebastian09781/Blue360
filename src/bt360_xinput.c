@@ -4,6 +4,7 @@
 #include "btstack_hid_parser.h"
 #include "bt360_detour.h"
 #include "bt360_log.h"
+#include "bt360_lang.h"
 #include "krnl_usbd.h"
 #include <string.h>
 
@@ -73,6 +74,8 @@ typedef struct _BT_VIRTUAL_PAD {
     volatile BOOL  rumbleDirty;
     BOOL           testRumbleActive;
     DWORD          testRumbleEndTick;
+    DWORD          lastUseTick;   /* last time the player pressed something (0 = just connected) */
+    BOOL           lowBattSent;   /* low battery toast already shown for this connection */
 } BT_VIRTUAL_PAD;
 
 static BT_VIRTUAL_PAD g_pads[BT360_MAX_VIRTUAL_PADS];
@@ -421,6 +424,36 @@ static const WORD g_guardOrd[] = { 485u, 487u, 488u, 492u, 646u };
 static BT_DETOUR      g_guardDetour[BT_GUARD_COUNT];
 static volatile ULONG g_guardHitMask = 0;
 
+/* What XInputdGetDeviceStats (ord 492) returns: the Guide draws the battery icon and lights the player's quadrant
+ * of its ring from it. A wired pad has no icon, so a pad of unknown battery goes as wired. */
+typedef struct _XINPUTD_DEVICE_STATS {
+    DWORD batteryLevel;  /* 0..3 */
+    DWORD batteryType;   /* 0 = show the level, 4 = wired */
+    DWORD signal;        /* 0..3: brightness of the quadrant */
+    DWORD deviceClass;   /* 0x10000000 wireless, 0x20000000 wired */
+    DWORD padIndex;
+    DWORD unk14;
+    DWORD unk18;
+} XINPUTD_DEVICE_STATS;
+typedef char bt360_assert_stats[(sizeof(XINPUTD_DEVICE_STATS) == 0x1C) ? 1 : -1];
+
+static VOID fill_virtual_stats(ULONG slot, XINPUTD_DEVICE_STATS* s) {
+    KIRQL oldIrql;
+    int   level;
+
+    oldIrql     = KfAcquireSpinLock(&g_padLock);
+    level       = (g_pads[slot].active && !g_pads[slot].isUsb) ? BtHid_BatteryLevel(g_pads[slot].batteryInfo) : -1;
+    s->padIndex = g_pads[slot].userIndex;
+    KfReleaseSpinLock(&g_padLock, oldIrql);
+
+    s->batteryLevel = (level >= 0) ? (DWORD)level : 0u;
+    s->batteryType  = (level >= 0) ? 0u : 4u;
+    s->signal       = 3u;
+    s->deviceClass  = (level >= 0) ? 0x10000000u : 0x20000000u;
+    s->unk14        = 0u;
+    s->unk18        = 0u;
+}
+
 static DWORD guard_call(ULONG idx, DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g, DWORD h) {
     if (a >= BT_VIRTUAL_CTX_BASE && a < BT_VIRTUAL_CTX_BASE + BT360_MAX_VIRTUAL_PADS) {
         if ((g_guardHitMask & (1u << idx)) == 0u) {
@@ -435,6 +468,10 @@ static DWORD guard_call(ULONG idx, DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, 
             fill_virtual_caps(&caps);
             /* only the XINPUT_CAPABILITIES-sized prefix: the kernel struct may lack the EX tail */
             memcpy((void*)(uintptr_t)b, &caps, (size_t)((const BYTE*)&caps.unk1 - (const BYTE*)&caps));
+        }
+        /* ord 492 XInputdGetDeviceStats(ctx, type, stats, pUnk) */
+        if (g_guardOrd[idx] == 492u && c != 0u) {
+            fill_virtual_stats(a - BT_VIRTUAL_CTX_BASE, (XINPUTD_DEVICE_STATS*)(uintptr_t)c);
         }
         return 0u;
     }
@@ -763,6 +800,7 @@ static VOID publish_state(int slot, const uint8_t devId[6], const XINPUT_GAMEPAD
         g_pads[slot].state        = mapped;
         g_pads[slot].guidePressed = mappedGuide;
         g_pads[slot].packetNumber++;
+        if (BtHid_PadInUse(&raw, rawGuide)) g_pads[slot].lastUseTick = GetTickCount() | 1u;
     }
     KfReleaseSpinLock(&g_padLock, oldIrql);
 }
@@ -995,6 +1033,54 @@ BOOL BtXInput_TriggerTestRumble(DWORD userIndex, uint8_t left, uint8_t right, DW
         return (orig(userIndex, 0, &vib, 0, 0, 0) == ERROR_SUCCESS) ? TRUE : FALSE;
     }
     return FALSE;
+}
+
+/* Like an original pad: one low battery notice per connection, and off after 15 minutes without use */
+#define BT_LOW_BATTERY_PCT 15u
+#define BT_IDLE_OFF_MS     (15u * 60u * 1000u)
+VOID BtXInput_TickPower(VOID) {
+    static DWORD lastTick = 0;
+    DWORD now = GetTickCount();
+    int   i;
+
+    if (now - lastTick < 1000u) return;
+    lastTick = now;
+    for (i = 0; i < (int)BT360_MAX_VIRTUAL_PADS; i++) {
+        BT_VIRTUAL_PAD* p = &g_pads[i];
+        KIRQL   oldIrql;
+        uint8_t addr[6], batt = 0;
+        char    name[BT360_IPC_NAME_LEN];
+        BOOL    low = FALSE, off = FALSE;
+
+        oldIrql = KfAcquireSpinLock(&g_padLock);
+        if (p->active && !p->isUsb) {
+            memcpy(addr, p->deviceId, 6u);
+            memcpy(name, p->name, sizeof(name));
+            batt = p->batteryInfo;
+            /* unknown and charging both have the top bit set; 0 is what pads without a real gauge send */
+            if (!p->lowBattSent && batt > 0u && batt < BT_LOW_BATTERY_PCT) {
+                p->lowBattSent = TRUE;
+                low = TRUE;
+            }
+            /* a held button may send no new report: look at the state too */
+            if (p->lastUseTick == 0u || BtHid_PadInUse(&p->rawState, p->rawGuide)) {
+                p->lastUseTick = now | 1u;
+            } else if ((int32_t)(now - p->lastUseTick) >= (int32_t)BT_IDLE_OFF_MS) {
+                p->lastUseTick = now | 1u; /* asked once; again in 15 min if it is still there */
+                off = TRUE;
+            }
+        }
+        KfReleaseSpinLock(&g_padLock, oldIrql);
+
+        if (low) {
+            BtLog_Printf("XINPUT: bateria baja '%s' (%u%%)", name, (unsigned)batt);
+            BtLang_Notify(BL_BATTERY_LOW, name[0] ? name : BtHid_PadTypeName((BT360_PAD_TYPE)p->padType), (unsigned)batt);
+        }
+        if (off) {
+            BtLog_Printf("XINPUT: '%s' 15 min sin uso -> apagado", name);
+            Bt360Ipc_DisconnectDevice(addr);
+        }
+    }
 }
 
 VOID BtXInput_TickTestRumble(VOID) {

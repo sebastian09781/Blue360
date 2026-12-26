@@ -73,14 +73,9 @@ Just plug in an affordable USB Bluetooth adapter (like **CSR8510 A10**) and **Bl
 
 ## Realtek RTL8761BU Adapters (e.g. TP-Link UB600)
 
-Some Realtek adapters start fine but find no devices until they get their firmware. Blue360 ships no Realtek files: download them yourself from the official **[linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)** repository (`rtl_bt` folder, licence `LICENSES/LICENCE.rtlwifi_firmware.txt`):
+Some Realtek adapters start fine but find no devices until they get their firmware. Since v3.4.2 it is built into the plugin: nothing to download or copy. It loads by itself at boot (about 2 s; `bt360.log` shows `RTK FW:` lines).
 
-- `rtl8761bu_fw.bin`
-- `rtl8761bu_config.bin`
-
-On Windows, `get_realtek_fw.bat` (in the zip, inside `Apps\Blue360`) downloads and checks both files (plus the licence) into `Apps\Blue360\rtl_bt`: run it before copying the folder to the console.
-
-Copy them, names unchanged, to **`Hdd1:\Apps\Blue360\rtl_bt\`** and restart the console. The plugin loads the firmware at boot (about 2 s; `bt360.log` shows `RTK FW:` lines). Without these files, or with any other adapter, Blue360 works exactly as before.
+The firmware belongs to Realtek and ships unmodified, as published by **[linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/rtl_bt)**, under its own licence: `third_party/realtek/LICENCE.rtlwifi_firmware.txt`.
 
 ## Licensing & Credits
 

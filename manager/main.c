@@ -10,6 +10,7 @@
 #include "lang.h"
 #include "updater.h"
 #include "installer.h"
+#include "hid_const.h"
 #include "aurora_assets.h"
 #include "../src/bt360_ipc.h"
 
@@ -2140,7 +2141,8 @@ static DWORD report_build(VOID) {
     static char tail[REPORT_LOG_TAIL + 1];
     static char head[REPORT_LOG_HEAD + 1];
     char dongle[128] = "no detectado";
-    char inis[40] = "";
+    char inis[40] = "", lines[40] = "", plug[16] = "no";
+    WIN32_FILE_ATTRIBUTE_DATA fa;
     char line[512];
     size_t pos = 0, n = 0, h = 0;
     long at = 0, session = -1, tailStart = 0;
@@ -2183,13 +2185,20 @@ static DWORD report_build(VOID) {
             if (GetFileAttributesA(p) != (DWORD)-1) {
                 size_t l = strlen(inis);
                 _snprintf_s(inis + l, sizeof(inis) - l, _TRUNCATE, " %.4s", p);
+                if (Inst_IniHasPlugin(i)) {
+                    l = strlen(lines);
+                    _snprintf_s(lines + l, sizeof(lines) - l, _TRUNCATE, " %.4s", p);
+                }
             }
         }
+    }
+    if (GetFileAttributesExA("Hdd1:\\bt360.xex", GetFileExInfoStandard, &fa)) {
+        _snprintf_s(plug, sizeof(plug), _TRUNCATE, "%lu B", (unsigned long)fa.nFileSizeLow);
     }
     _snprintf_s(g_report, sizeof(g_report), _TRUNCATE,
                 "Blue360 report\nversion: %s\ndongle: %s\nplugin: %s\nplugin_version: %s\nadapter_ready: %s\nstack_working: %s\n"
                 "usb_rejected: %04X:%04X class %02X/%02X/%02X/%02X\nhci_manufacturer: %u\npaired: %lu\nlang: %d\n"
-                "launch_ini:%s\n\n",
+                "launch_ini:%s\nplugin_line:%s\nplugin_file: %s\nkernel: %u\n\n",
                 BLUE360_VERSION, dongle, g_ipc.loaded ? "si" : "no", g_ipc.loaded ? g_pluginVer : "-",
                 (g_ipc.loaded && g_status.dongleReady) ? "si" : "no",
                 (g_ipc.loaded && g_status.btStackWorking) ? "si" : "no",
@@ -2197,7 +2206,8 @@ static DWORD report_build(VOID) {
                 (unsigned)g_usbDiag.skipClass[0], (unsigned)g_usbDiag.skipClass[1],
                 (unsigned)g_usbDiag.skipClass[2], (unsigned)g_usbDiag.skipClass[3],
                 (unsigned)g_usbDiag.hciManufacturer,
-                (unsigned long)g_status.pairedCount, g_langSetting, inis[0] ? inis : " ninguno");
+                (unsigned long)g_status.pairedCount, g_langSetting, inis[0] ? inis : " ninguno",
+                lines[0] ? lines : " ninguno", plug, (unsigned)Inst_KernelBuild());
     pos = strlen(g_report);
     if (head[0] != '\0') {
         report_append_redacted(head, strlen(head), g_report, &pos, sizeof(g_report));
@@ -2294,21 +2304,25 @@ static VOID pc_sample_rest(VOID) {
 }
 
 /* Counts the bytes now outside their rest range and, with out, lists them as " id=0x07 b6:00>10".
- * Noisy bytes (gyro, timers) are ignored; a report ID first seen on a press is compared with all zeros. */
+ * Noisy bytes (gyro, timers) are ignored; a report ID first seen on a press is compared with all zeros.
+ * Bytes the descriptor calls constant (the battery of cheap pads) are listed but never count as a press. */
 static int pc_changes(char* out, size_t cap) {
+    static uint8_t kind[BT360_CAP_REPORT_MAX];
     int i, k, n = 0;
     if (out != NULL) out[0] = '\0';
     for (i = 0; i < (int)BT360_CAP_REPORTS; i++) {
         const BT360_IPC_RAW_REPORT* e = &g_pcCap.reports[i];
         int listed = 0;
         if (!e->used) continue;
+        HidConst_Map(g_pcCap.desc, (g_pcCap.descLen < BT360_CAP_DESC_MAX) ? g_pcCap.descLen : BT360_CAP_DESC_MAX,
+                     e->data[0], g_pcCap.hasReportIds, kind, sizeof(kind));
         for (k = 0; k < (int)e->len; k++) {
             int v  = e->data[k];
             int lo = g_pcSeen[i] ? g_pcMin[i][k] : ((k == 0 && g_pcCap.hasReportIds) ? v : 0);
             int hi = g_pcSeen[i] ? g_pcMax[i][k] : lo;
             int margin = (hi == lo) ? 0 : 8;
             if (hi - lo > 40 || (v >= lo - margin && v <= hi + margin)) continue;
-            n++;
+            if (kind[k] != 1u) n++;
             if (out != NULL && listed < 8) {
                 size_t pos = strlen(out);
                 if (listed == 0) {
@@ -2978,6 +2992,7 @@ static VOID draw_wizard(VOID) {
 /* Options (flat list) and Help and reports (by problem) share this screen: g_optGroup picks the list */
 #define GUIDE_OFF_FLAG_PATH   "Hdd1:\\bt360_singuia.flag"
 #define GUIDE_CRASH_FLAG_PATH "Hdd1:\\bt360_guia.flag"
+#define GUIDE_CRASH_FLAG2_PATH "Hdd1:\\bt360_guia2.flag"
 
 static BOOL guide_menu_enabled(VOID) {
     return (GetFileAttributesA(GUIDE_OFF_FLAG_PATH) == (DWORD)-1) ? TRUE : FALSE;
@@ -2987,6 +3002,7 @@ static VOID guide_menu_set(BOOL enable) {
     if (enable) {
         DeleteFileA(GUIDE_OFF_FLAG_PATH);
         DeleteFileA(GUIDE_CRASH_FLAG_PATH);
+        DeleteFileA(GUIDE_CRASH_FLAG2_PATH);
     } else {
         FILE* fp = fopen(GUIDE_OFF_FLAG_PATH, "wb");
         if (fp != NULL) fclose(fp);
