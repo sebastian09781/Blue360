@@ -1,7 +1,7 @@
 # Blue360 v3.4.2 (lista de trabajo)
 
 Actualizada: 2026-12-26, con los reportes hasta el 156. Rama local `release/v3.4.2`, sin publicar.
-Todo lo de abajo está programado y compila. **Nada se ha probado todavía en una consola.**
+Todo lo de abajo está programado y compila. Instalado el 2026-12-26 en la consola de Sebastián (17559, clon CSR 0A12:0001, mando Xbox BLE, Galaxy Buds Live).
 
 ## Novedades
 
@@ -31,10 +31,12 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 
 ## Pruebas en consola antes de publicar
 
-- [ ] Arranca, entra a Aurora, mando BLE y clásico conectan y responden.
-- [ ] Guía: batería y cuadrante del jugador de un mando Bluetooth junto a uno original (esperar 60 s tras encender).
+- [x] Arranca, adaptador listo a la primera, mando Xbox BLE conecta y responde (log).
+- [ ] Mando clásico (DualShock, DualSense o Switch) conecta y responde.
+- [x] (visto por Sebastián) Guía: batería y cuadrante del jugador de un mando Bluetooth junto a uno original (esperar 60 s tras encender).
 - [ ] Guía con un mando USB por cable: jugador sí, ícono no. Con un mando apagado: qué muestra su cuadrante.
-- [ ] Audífonos: play/pausa, siguiente, anterior; sacarse un audífono con la música parada no debe iniciarla.
+- [x] (visto por Sebastián) Audífonos: play/pausa, siguiente, anterior.
+- [ ] Sacarse un audífono con la música parada no debe iniciarla.
 - [ ] Mando quieto 15 minutos: se apaga. Jugando no se apaga.
 - [ ] Sacar el adaptador con un mando conectado, 10 veces.
 - [ ] Mandos BLE nuevos con clon CSR: comparar v3.2.8 y v3.4.2 (reportes 96, 104 y 113, causa sin confirmar).
