@@ -169,11 +169,11 @@ typedef struct _USB_TRB {
     BYTE              endpointIndex;   /* +0x13 */
     PVOID             buffer;          /* +0x14 */
     DWORD             length;          /* +0x18 */
+    DWORD             transferred;     /* +0x1C: written by the kernel (0 when queued, then the byte count) */
 } USB_TRB, *PUSB_TRB;
 
 typedef struct _USB_CONTROL_TRB {
-    USB_TRB          trb;              /* +0x00..+0x1B */
-    DWORD            reserved;         /* +0x1C..+0x1F */
+    USB_TRB          trb;              /* +0x00..+0x1F */
     USB_SETUP_PACKET setupPacket;      /* +0x20..+0x27 */
 } USB_CONTROL_TRB, *PUSB_CONTROL_TRB;
 
@@ -206,6 +206,7 @@ typedef char bt360_assert_trb_cb   [(offsetof(USB_TRB, callback)            == 0
 typedef char bt360_assert_trb_ep   [(offsetof(USB_TRB, savedEndpoint)       == 0x08) ? 1 : -1];
 typedef char bt360_assert_trb_buf  [(offsetof(USB_TRB, buffer)              == 0x14) ? 1 : -1];
 typedef char bt360_assert_trb_len  [(offsetof(USB_TRB, length)              == 0x18) ? 1 : -1];
+typedef char bt360_assert_trb_size [(sizeof(USB_TRB)                      == 0x20) ? 1 : -1];
 typedef char bt360_assert_ctrl_pkt [(offsetof(USB_CONTROL_TRB, setupPacket) == 0x20) ? 1 : -1];
 typedef char bt360_assert_drv_add  [(offsetof(USB_DRIVER_OBJECT, AddDevice) == 0x0C) ? 1 : -1];
 typedef char bt360_assert_drv_rem  [(offsetof(USB_DRIVER_OBJECT, RemoveDevice) == 0x10) ? 1 : -1];
