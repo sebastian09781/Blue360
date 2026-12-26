@@ -1,56 +1,51 @@
-# Próxima versión de Blue360 (lista de trabajo)
+# Blue360 v3.4.2 (lista de trabajo)
 
-Actualizada: 2026-12-26, con los reportes hasta el 156. Nada de esto está programado todavía.
-Estados: **[OK]** aprobado por Sebastián · **[?]** propuesto, falta decidir.
+Actualizada: 2026-12-26, con los reportes hasta el 156. Rama local `release/v3.4.2`, sin publicar.
+Todo lo de abajo está programado y compila. **Nada se ha probado todavía en una consola.**
 
 ## Novedades
 
-- **[OK] Batería y jugador en la Guía de Xbox, como los mandos originales.** Ícono de batería (4 niveles) y cuadrante del
-  jugador iluminado. Llenar los datos de `XInputdGetDeviceStats` (kernel, ordinal 492) en `guard_call`, `src/bt360_xinput.c`:
-  0x1C bytes = nivel 0-3, tipo 0, señal 3, clase 0x10000000, índice, 0, 0. Sin dato de batería o mando USB: tipo 4, señal 3,
-  clase 0x20000000 (jugador sí, ícono no). Comparar con un mando original.
-- **[OK] Aviso de batería baja.** Un solo aviso por conexión al bajar de 15 %. La batería ya se lee; falta el texto (ES/EN/PT).
-- **[OK] Botones de los audífonos para la música.** Reproducir/pausar, siguiente y anterior en el reproductor de Blue360. Hoy
-  `avrcp_target_event_handler` (`src/bt360_audio.c`) solo atiende volumen y silencio.
-- **[OK] Apagar el mando tras 15 minutos sin uso,** como el original. Hoy no hay apagado por inactividad en el plugin.
-  Ignorar el ruido de los sticks y no contar los mandos USB.
+- **Batería y jugador en la Guía de Xbox, como los mandos originales.** `fill_virtual_stats` en `src/bt360_xinput.c`.
+  Empieza 60 s después de encender (ahí se instalan los guards). Sin dato de batería o mando USB: jugador sí, ícono no.
+- **Aviso de batería baja.** Uno por conexión al bajar de 15 %, no mientras carga. Un 0 % se ignora: lo mandan los mandos sin medidor.
+- **Apagado tras 15 minutos sin uso,** solo mandos Bluetooth. Un botón mantenido cuenta como uso; el ruido de los sticks no.
+- **Botones de los audífonos para la música:** reproducir/pausar, parar, siguiente y anterior.
+- **Firmware Realtek RTL8761BU dentro del plugin** (`third_party/realtek/`). Ya no se lee `rtl_bt` del disco y
+  `get_realtek_fw.bat` se eliminó. 9 reportes.
 
-## Arreglos que salen de los reportes
+## Arreglos
 
-- **[OK] Firmware Realtek RTL8761BU incluido en el plugin** (unos 44 KB, sin modificar y con su aviso de licencia). 9 reportes.
-- **[OK] Clones atascados al iniciar:** reiniciar la configuración USB, máximo 3 intentos, y dejar de llenar el log. 4 reportes.
-  Limitar también "handle not in connection list" (reportes 17, 19, 37, 144 y 152).
-- **[OK] Dashboards anteriores al 17559:** avisar "desconecta y vuelve a conectar el adaptador". 6 reportes.
-- **[OK] Reporte de mandos:** ignorar el byte de batería. 3 reportes.
-- **[OK] Mandos BLE nuevos que no emparejan con clones CSR:** comparar v3.2.8 y v3.4.1 en consola. 3 reportes, causa sin confirmar.
-- **[OK] Menú de la Guía que se desactiva solo:** hoy basta un corte en los 10 s tras abrir la Guía. Exigir dos seguidos.
-  5 reportes, más la consola de Sebastián.
-- **[?] Plugin que no carga: diagnóstico en el reporte.** 16 reportes (3 el 26 de diciembre: 153, 155 y 156, solo con
-  `launch.ini` en USB). Causa desconocida: el reporte no trae log. Añadir si existe `Hdd1:\bt360.xex`, si cada `launch.ini`
-  tiene la línea del plugin y la versión del kernel. Con `launch.ini` solo en USB también hay 16 reportes en que sí carga.
+- **Adaptadores atascados al iniciar:** hasta 3 reinicios USB por arranque; desde el segundo se reinicia también la
+  configuración (0 y luego 1). Los reportes 17 y 19 muestran que el adaptador manda eventos pero no atiende el Reset.
+- **Log:** "Resend HCI Reset" y "handle not in connection list" ya no lo llenan.
+- **Kernel distinto de 17559:** aviso "Desconecta y vuelve a conectar el adaptador" a los 45 s si no apareció ninguno. 6 reportes.
+- **Congelamiento al sacar el adaptador (H1), hipótesis:** tras un error USB se reenvía desde el hilo de trabajo, no dentro
+  del propio error. Si congela igual en las pruebas, la hipótesis queda descartada.
+- **Reporte de mandos:** un byte que el descriptor marca como constante (la batería en PG-9118 y AT-9033) ya no cuenta como botón.
+- **Reporte general:** añade `plugin_line` (qué launch.ini cargan el plugin), `plugin_file` y `kernel`. 16 reportes sin causa conocida.
+- **Menú de la Guía:** se desactiva solo tras dos fallos seguidos, no uno.
+- **PR 5, 6 y 7 de nobodys-coder,** integrados en la rama local. En GitHub siguen abiertos.
 
-## De los pull requests abiertos en nuestro repo (nobodys-coder, 2026-12-26)
+Descartado: reintentar con más seguridad ante el rechazo 0x6A. En el 126 el adaptador ya estaba desconectado, y en el 112 el
+mando cerró durante el emparejamiento con ese nivel ya activo.
 
-- **[?] PR 5: esperar la petición de nombre antes de conectar un mando clásico.** En RTL8761BU, conectar durante esa petición
-  deja la conexión muerta hasta reiniciar el adaptador. El autor no ha visto actuar la espera en un log.
-- **[?] PR 6: mandos de Switch con licencia (PowerA, "Lic3 Pro Controller").** Emparejar antes de abrir los canales HID.
-  Probado por el autor en RGH con un UB600; el reporte 154 parece ser ese mando. Idea para ampliarlo: ante cualquier rechazo 0x6A de un mando,
-  reintentar una vez con LEVEL_2 en vez de mirar el nombre (reportes 10, 11, 112 y 126 tienen ese rechazo; sin probar).
-- **[?] PR 7: mapeo de botones, esperar a soltar.** Hoy el ajuste Nintendo se deshace solo si se aplica con el mismo mando.
-  El autor no lo compiló ni probó.
+## Pruebas en consola antes de publicar
 
-## De otros proyectos (solo ideas, no copiar código)
-
-- **[?] Congelamiento al sacar el adaptador con un mando conectado** (Blue360-Ultimate, rama `fix/h1-envio-diferido`).
-  Hipótesis: `OnBulkOutComplete` y `OnControlComplete` reenvían dentro del propio error y se encadenan. Reenviar desde el hilo
-  de trabajo. Es nuestro fallo H1 abierto en PRUEBAS.md; su autor no lo probó. Probar 10 veces en consola y descartarlo si congela.
+- [ ] Arranca, entra a Aurora, mando BLE y clásico conectan y responden.
+- [ ] Guía: batería y cuadrante del jugador de un mando Bluetooth junto a uno original (esperar 60 s tras encender).
+- [ ] Guía con un mando USB por cable: jugador sí, ícono no. Con un mando apagado: qué muestra su cuadrante.
+- [ ] Audífonos: play/pausa, siguiente, anterior; sacarse un audífono con la música parada no debe iniciarla.
+- [ ] Mando quieto 15 minutos: se apaga. Jugando no se apaga.
+- [ ] Sacar el adaptador con un mando conectado, 10 veces.
+- [ ] Mandos BLE nuevos con clon CSR: comparar v3.2.8 y v3.4.2 (reportes 96, 104 y 113, causa sin confirmar).
+- [ ] PR 7: cambiar el mapeo a Nintendo con el mismo mando que se está ajustando.
+- [ ] Sin forma de probar aquí: Realtek RTL8761BU, adaptador atascado y kernel anterior a 17559.
 
 ## Para después (más trabajo o más riesgo)
 
-- Apagar la consola manteniendo pulsado Guía en un mando Bluetooth (menú original). La función del sistema no está exportada.
+- Apagar la consola manteniendo pulsado Guía en un mando Bluetooth. La función del sistema no está exportada.
 - Batería de los audífonos en la Guía. Requiere el perfil de manos libres (HFP), que hoy no usamos.
-- Más chips Realtek (8822B, 8821C, 8851B).
-- Mandos Bluetooth en juegos de la Xbox original.
+- Más chips Realtek (8822B, 8821C, 8851B). Mandos Bluetooth en juegos de la Xbox original.
 
 ## Descartado por ahora
 
