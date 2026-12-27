@@ -226,10 +226,26 @@ static VOID rx_queue_push(uint8_t pktType, const uint8_t* data, uint16_t len) {
     BtWorker_Wake();
 }
 
+/* After any USB error leave the bus alone for 100 ms: with the adapter just pulled out, USBD must be able to
+ * handle the removal (about 12 ms) with no new transfer from us. The worker restarts everything afterwards. */
+static volatile DWORD g_usbQuietTick = 0; /* 0 = not quiet */
+
+static VOID usb_go_quiet(VOID) {
+    g_usbQuietTick = GetTickCount() | 1u;
+}
+
+static BOOL usb_quiet(VOID) {
+    DWORD t = g_usbQuietTick;
+    if (t == 0u) return FALSE;
+    if (GetTickCount() - (t & ~1u) < 100u) return TRUE;
+    g_usbQuietTick = 0u;
+    return FALSE;
+}
+
 /* Arm Interrupt IN (CPU 2 @ DISPATCH_LEVEL) */
 static VOID submit_interrupt_in(VOID) {
     USHORT reqLen;
-    if (!g_usb.attached || g_usb.removing || !g_usb.intEpOpen) {
+    if (!g_usb.attached || g_usb.removing || !g_usb.intEpOpen || usb_quiet()) {
         return;
     }
     reqLen = g_usb.intMaxPkt;
@@ -250,7 +266,7 @@ static VOID submit_interrupt_in(VOID) {
 /* Arm Bulk IN (CPU 2 @ DISPATCH_LEVEL) */
 static VOID submit_bulk_in(VOID) {
     USHORT reqLen;
-    if (!g_usb.attached || g_usb.removing || !g_usb.bulkInOpen) {
+    if (!g_usb.attached || g_usb.removing || !g_usb.bulkInOpen || usb_quiet()) {
         return;
     }
     reqLen = g_usb.bulkInMaxPkt;
@@ -268,6 +284,8 @@ static VOID submit_bulk_in(VOID) {
     UsbdQueueAsyncTransfer(g_usb.device, &g_usb.bulkInTrb);
 }
 
+static volatile LONG g_txRetryPump = 0;      /* a transfer failed: the worker restarts the TX queues */
+
 /* Drain pending HCI Command & ACL OUT queues on CPU 2 @ DISPATCH_LEVEL */
 static VOID PumpTxOnCpu2(VOID) {
     KIRQL    oldIrql;
@@ -275,6 +293,10 @@ static VOID PumpTxOnCpu2(VOID) {
     uint16_t aclLen = 0;
 
     if (!g_usb.attached || g_usb.removing || !g_usb.ready) {
+        return;
+    }
+    if (usb_quiet()) {
+        g_txRetryPump = 1;
         return;
     }
 
@@ -374,7 +396,6 @@ static VOID UsbTxDpcRoutine(PKDPC_K Dpc, PVOID DeferredContext, PVOID SysArg1, P
 }
 
 static volatile BOOL g_cfgZeroSent = FALSE;  /* SET_CONFIGURATION(0) in flight: SET_CONFIGURATION(1) follows */
-static volatile LONG g_txRetryPump = 0;      /* a transfer failed: the worker restarts the TX queues */
 
 static VOID send_set_configuration(USHORT value) {
     g_usb.ctrlBusy                          = TRUE;
@@ -399,6 +420,7 @@ static VOID tx_failed(const char* what, NTSTATUS status) {
     if ((n & (n - 1)) == 0) { /* 1st, 2nd, 4th, 8th... */
         BtLog_Printf("USB %s: Error status=0x%08lX (%ld desde el arranque)", what, (unsigned long)status, (long)n);
     }
+    usb_go_quiet();
     g_txRetryPump = 1;
     InterlockedIncrement(&g_txSentEvents);
     BtWorker_Wake();
@@ -505,12 +527,10 @@ static VOID OnInterruptComplete(PUSB_TRB Trb, NTSTATUS Status) {
 
     if (!NT_SUCCESS(Status)) {
         if (Status != STATUS_CANCELLED) {
-            BtLog_Printf("USB INT: Error status=0x%08lX (retry=%lu)",
-                         (unsigned long)Status, (unsigned long)g_usb.intErrCount);
-            if ((ULONG)Status != 0xC0051011u && g_usb.intErrCount < 8u &&
-                !g_usb.removing && g_usb.attached && g_usb.intEpOpen) {
-                g_usb.intErrCount++;
-                submit_interrupt_in();
+            usb_go_quiet(); /* the worker re-arms it */
+            if (g_usb.intErrCount++ < 8u) {
+                BtLog_Printf("USB INT: Error status=0x%08lX (retry=%lu)",
+                             (unsigned long)Status, (unsigned long)(g_usb.intErrCount - 1u));
             }
         }
         return;
@@ -562,12 +582,10 @@ static VOID OnBulkInComplete(PUSB_TRB Trb, NTSTATUS Status) {
 
     if (!NT_SUCCESS(Status)) {
         if (Status != STATUS_CANCELLED) {
-            BtLog_Printf("USB BULK IN: Error status=0x%08lX (retry=%lu)",
-                         (unsigned long)Status, (unsigned long)g_usb.bulkInErrCount);
-            if ((ULONG)Status != 0xC0051011u && g_usb.bulkInErrCount < 8u &&
-                !g_usb.removing && g_usb.attached && g_usb.bulkInOpen) {
-                g_usb.bulkInErrCount++;
-                submit_bulk_in();
+            usb_go_quiet(); /* the worker re-arms it */
+            if (g_usb.bulkInErrCount++ < 8u) {
+                BtLog_Printf("USB BULK IN: Error status=0x%08lX (retry=%lu)",
+                             (unsigned long)Status, (unsigned long)(g_usb.bulkInErrCount - 1u));
             }
         }
         return;
@@ -1405,7 +1423,7 @@ VOID BtUsb_PollPassive(VOID) {
     if (sentCount > 0) {
         g_btstackPacketHandler(HCI_EVENT_PACKET, (uint8_t*)pktSentEvent, sizeof(pktSentEvent));
     }
-    if (InterlockedExchange(&g_txRetryPump, 0) != 0) {
+    if (!usb_quiet() && InterlockedExchange(&g_txRetryPump, 0) != 0) {
         KeInsertQueueDpc(&g_txDpc, NULL, NULL);
     }
 
@@ -1453,7 +1471,7 @@ VOID BtUsb_PollPassive(VOID) {
             bulkBusySince = 0u;
         }
 
-        if ((!g_usb.intPending && g_usb.intEpOpen) || (!g_usb.bulkInPending && g_usb.bulkInOpen)) {
+        if (!usb_quiet() && ((!g_usb.intPending && g_usb.intEpOpen) || (!g_usb.bulkInPending && g_usb.bulkInOpen))) {
             KeInsertQueueDpc(&g_txDpc, NULL, NULL);
         }
     }
