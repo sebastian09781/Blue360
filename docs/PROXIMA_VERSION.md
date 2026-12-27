@@ -15,12 +15,15 @@ Todo lo de abajo está programado y compila. Instalado el 2026-12-26 en la conso
 
 ## Arreglos
 
-- **Adaptadores atascados al iniciar:** hasta 3 reinicios USB por arranque; desde el segundo se reinicia también la
+- **Adaptadores atascados al iniciar:** hasta 3 reinicios USB por arranque y, si no revive, aviso de reconectarlo; desde el segundo se reinicia también la
   configuración (0 y luego 1). Los reportes 17 y 19 muestran que el adaptador manda eventos pero no atiende el Reset.
 - **Log:** "Resend HCI Reset" y "handle not in connection list" ya no lo llenan.
 - **Kernel distinto de 17559:** aviso "Desconecta y vuelve a conectar el adaptador" a los 45 s si no apareció ninguno. 6 reportes.
-- **Congelamiento al sacar el adaptador (H1), hipótesis:** tras un error USB se reenvía desde el hilo de trabajo, no dentro
-  del propio error. Si congela igual en las pruebas, la hipótesis queda descartada.
+- **Congelamiento al sacar el adaptador (H1):** tras un error USB no se manda nada durante 100 ms y luego se reactiva el canal
+  detenido (CLEAR_FEATURE + `UsbdResetEndpoint`, ord 892 buscado al arrancar). No se ha vuelto a repetir, pero no se sabe cuál
+  de los dos cambios lo evita. Anunciarlo como "mejorado", no como resuelto.
+- **Adaptador mudo tras un error USB:** es el mismo arreglo; antes el canal quedaba detenido hasta reconectar el adaptador.
+- **Mando enlazado que no responde** tras sacar y poner el adaptador muy rápido: se cierra el enlace y reconecta solo.
 - **Reporte de mandos:** un byte que el descriptor marca como constante (la batería en PG-9118 y AT-9033) ya no cuenta como botón.
 - **Reporte general:** añade `plugin_line` (qué launch.ini cargan el plugin), `plugin_file` y `kernel`. 16 reportes sin causa conocida.
 - **Menú de la Guía:** se desactiva solo tras dos fallos seguidos, no uno.
@@ -38,21 +41,14 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - [x] (visto por Sebastián) Audífonos: play/pausa, siguiente, anterior.
 - [ ] Sacarse un audífono con la música parada no debe iniciarla.
 - [ ] Mando quieto 15 minutos: se apaga. Jugando no se apaga.
-- [ ] **CONGELO UNA VEZ, sin repetirse (2026-12-26, v3.4.2):** Desconectar un mando BLE desde el Manager. Despues, 3 de 3 desconexiones limpias con rastreo (consola_v3.4.2_190314).
-  Falta repetir la secuencia que congelo: Guia, buscar, elegir kLPB5000Qi (lo rechaza, 0x09), abrir Blue360 desde la Guia, elegirlo otra vez (0x09) y desconectar el Xbox.
-  Posible coincidencia: el PC intento leer el log por Neighborhood mas o menos a esa hora. No tocar la consola durante la prueba.
-  Sin rastro en el log (sesion de las 18:3x en consola_v3.4.2_184107). Rastreo activo en la consola: Hdd1:\bt360_h1trace.txt, borrarlo al terminar.
-- [ ] **PARECE RESUELTO, falta repetirlo sin rastreo** (repetido el 2026-12-26 con rastreo, consola_v3.4.2_190805: USB sano hasta el ultimo latido, sin USB REMOVE).
-  Prueba instalada (plugin 168C5EE8...): 100 ms sin transferencias nuevas tras cualquier error USB. Si congela igual, los reenvios del plugin quedan descartados y la causa no esta en ellos.
-  Resultado 1 (consola_quiet_191443, Xbox BLE conectado como J2, sin audio): sigue viva, USB REMOVE limpio y el mando reconecta. No concluyente: no hubo ningun error USB, asi que el silencio de 100 ms no llego a actuar.
-  Resultado 2 (consola_quiet_191735, sin audio): 2 salidas mas con el mando conectado, limpias y sin error USB. Aparte, dos errores USB (274,7 s y 323,0 s) con la consola viva, pero el adaptador quedo mudo despues.
-  Causa del mudo (kernel del SDK): un error en BULK/INT deja el canal detenido y el plugin nunca lo reactivaba. Arreglado con CLEAR_FEATURE + UsbdResetEndpoint (ord 892, buscado al arrancar); si falla 5 veces, reinicio USB. Plugin 375412A8..., sin probar en consola.
-  Resultado 3 (consola_halt_193557, plugin 375412A8): 3 de 3 salidas con mando BLE y Buds sonando, las tres con errores USB previos, consola viva. El canal se reactivo solo en cada error.
-  En esa sesion salieron dos fallos, corregidos en el plugin B6CFCE6F (sin probar):
-  1) tras un rebote del adaptador, hids_host_connect fallaba con 0x0C y el mando quedaba enlazado sin responder: ahora se cierra el enlace y reconecta.
-  2) adaptador atascado al arrancar (substate 5, 0c14): solo se pedia 1 reinicio USB de los 3 previstos. Ahora los 3 y luego aviso de reconectar. No se sabe si los reinicios extra lo reviven.
-  Rastreo quitado de la consola. Falta: repetir la salida sin rastreo y 2 o 3 arranques en caliente.
-  Plugin anterior en backups\plugin_v3.4.2_antes_de_quiet. Caso: sacar el adaptador con un mando conectado. No reenviar tras un error USB no lo arregla: no anunciarlo como corregido.
+- [ ] Desconectar un mando BLE desde el Manager: congeló una vez (v3.4.2, 2026-12-26) y no se ha repetido. Después, 3 de 3 limpias
+  con rastreo (`consola_v3.4.2_190314`) y otra en `consola_final_195052`. Causa desconocida.
+- [x] Sacar el adaptador con mando BLE y Buds sonando. Antes congelaba (`consola_v3.4.2_190805`). Con los arreglos USB, consola
+  viva en las 3 salidas con rastreo (`consola_halt_193557`) y en las 2 que muestra el log sin rastreo (`consola_final_195052`).
+- [x] El mando vuelve respondiendo tras un rebote del adaptador: el fallo 0x0C salió otra vez y reconectó solo en 7 s.
+- [x] Reinicio de la consola sin tocar el adaptador: el clon CSR se atasca, un reinicio USB lo revive (listo unos 16 s después de
+  detectarlo). El 2.º y 3.er reinicio no han hecho falta, así que siguen sin probar.
+- [ ] Repetir lo anterior con otro adaptador que no sea el clon CSR.
 - [ ] Mando USB con vibracion o Switch por cable: el kernel del SDK escribe en +0x1C del bloque USB y pisaba el endpoint de salida (USB_TRB ya mide 0x20). Sin comprobar en el kernel 17559.
 - [ ] Mandos BLE nuevos con clon CSR: comparar v3.2.8 y v3.4.2 (reportes 96, 104 y 113, causa sin confirmar).
 - [ ] PR 7: cambiar el mapeo a Nintendo con el mismo mando que se está ajustando.
