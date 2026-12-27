@@ -23,6 +23,8 @@ Todo lo de abajo está programado y compila. Instalado el 2026-12-26 en la conso
   detenido (CLEAR_FEATURE + `UsbdResetEndpoint`, ord 892 buscado al arrancar). No se ha vuelto a repetir, pero no se sabe cuál
   de los dos cambios lo evita. Anunciarlo como "mejorado", no como resuelto.
 - **Adaptador mudo tras un error USB:** es el mismo arreglo; antes el canal quedaba detenido hasta reconectar el adaptador.
+- **Mando USB con mandos Bluetooth ya conectados:** se puede enchufar en cualquier momento, sin reiniciar. Se quitó el bloqueo
+  y su aviso (H2) porque el congelamiento ya no se reproduce.
 - **Mando enlazado que no responde** tras sacar y poner el adaptador muy rápido: se cierra el enlace y reconecta solo.
 - **Reporte de mandos:** un byte que el descriptor marca como constante (la batería en PG-9118 y AT-9033) ya no cuenta como botón.
 - **Reporte general:** añade `plugin_line` (qué launch.ini cargan el plugin), `plugin_file` y `kernel`. 16 reportes sin causa conocida.
@@ -48,6 +50,8 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - [x] El mando vuelve respondiendo tras un rebote del adaptador: el fallo 0x0C salió otra vez y reconectó solo en 7 s.
 - [x] Reinicio de la consola sin tocar el adaptador: el clon CSR se atasca, un reinicio USB lo revive (listo unos 16 s después de
   detectarlo). El 2.º y 3.er reinicio no han hecho falta, así que siguen sin probar.
+- [x] Mando USB genérico enchufado y quitado con el Xbox BLE activo: 3 veces en el log, entra como jugador y no congela.
+- [ ] Lo mismo con un mando de PlayStation o Switch por cable.
 - [ ] Repetir lo anterior con otro adaptador que no sea el clon CSR.
 - [ ] Mando USB con vibracion o Switch por cable: el kernel del SDK escribe en +0x1C del bloque USB y pisaba el endpoint de salida (USB_TRB ya mide 0x20). Sin comprobar en el kernel 17559.
 - [ ] Mandos BLE nuevos con clon CSR: comparar v3.2.8 y v3.4.2 (reportes 96, 104 y 113, causa sin confirmar).

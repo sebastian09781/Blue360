@@ -1,7 +1,6 @@
 #include "hci_transport_xb360.h"
 #include "bt360_rtk_fw.h"
 #include "bt360_usb_hid.h"
-#include "bt360_xinput.h"
 #include "bt360_detour.h"
 #include "bt360_log.h"
 #include "krnl_usbd.h"
@@ -823,13 +822,6 @@ static BOOL BtMatchDevice(
                              InterfaceDesc->bInterfaceClass,
                              InterfaceDesc->bInterfaceSubClass,
                              InterfaceDesc->bInterfaceProtocol)) {
-        /* H2: claiming a USB HID pad while a virtual pad is bound in XAM freezes the console inside the
-         * kernel (even if AddDevice refuses it at once). Leave it unclaimed and tell the user instead.
-         * shortcut: blocks USB pads after any BT pad bound this boot (slots stay bound), until the root cause is found */
-        if (BtXInput_AnyXamBound()) {
-            BtUsbHid_NoteBlocked();
-            return FALSE;
-        }
         g_lastMatchIsBt = FALSE;
         g_lastMatchVid  = vid;
         g_lastMatchPid  = pid;

@@ -25,7 +25,6 @@ BOOL BtUsbHid_ConsumeDs4PairedKey(uint8_t outBdAddr[6], uint8_t outLinkKey[16]);
 BOOL BtUsbHid_MatchDevice(USHORT vid, USHORT pid, BYTE devClass, BYTE ifClass, BYTE ifSub, BYTE ifProto);
 BOOL BtUsbHid_AddDevice(PVOID device, USHORT vid, USHORT pid, BYTE ifNum);
 BOOL BtUsbHid_RemoveDevice(PVOID device);
-VOID BtUsbHid_NoteBlocked(VOID); /* DPC-safe: a USB pad was left unclaimed (H2); the worker tells the user */
 
 /* Called from PASSIVE_LEVEL worker thread every 2 ms: attaches/detaches XInput slots, parses HID, sends rumble */
 VOID BtUsbHid_TickPassive(VOID);

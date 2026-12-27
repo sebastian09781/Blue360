@@ -22,7 +22,6 @@ typedef enum _BT_LSTR {
     BL_MUTED,
     BL_AUDIO_DEFAULT_NAME,
     BL_BLE_LIMIT,              /* "%s": the pad that could not connect */
-    BL_USB_BLOCKED,
     BL_MUSIC_EMPTY,            /* "%s": folder */
     BL_MUSIC_SHUFFLE_ON,
     BL_MUSIC_SHUFFLE_OFF,

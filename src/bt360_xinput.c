@@ -700,14 +700,6 @@ int BtXInput_AttachSlot(uint8_t* outUserIndex) {
     return slot;
 }
 
-BOOL BtXInput_AnyXamBound(VOID) {
-    int i;
-    for (i = 0; i < (int)BT360_MAX_VIRTUAL_PADS; i++) {
-        if (g_pads[i].xamBound) return TRUE;
-    }
-    return FALSE;
-}
-
 VOID BtXInput_DetachSlot(int slot) {
     KIRQL   oldIrql;
     uint8_t savedUser;

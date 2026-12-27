@@ -694,12 +694,6 @@ static VOID OnCloseComplete(PUSB_TRB Trb, NTSTATUS Status) {
 }
 
 /* --- Public API --- */
-static volatile BOOL g_hidBlocked = FALSE; /* set at DPC by NoteBlocked, toasted by the worker */
-
-VOID BtUsbHid_NoteBlocked(VOID) {
-    g_hidBlocked = TRUE;
-}
-
 VOID BtUsbHid_Init(VOID) {
     int i;
     memset(g_slots, 0, sizeof(g_slots));
@@ -855,12 +849,6 @@ VOID BtUsbHid_TickPassive(VOID) {
     int i;
     static uint8_t localReport[USB_HID_REPORT_MAX];
     static uint8_t rumbleBuf[USB_HID_REPORT_MAX];
-
-    if (g_hidBlocked) {
-        g_hidBlocked = FALSE;
-        BtLog_Printf("USB HID: mando USB no tomado (hay un mando Bluetooth ligado; H2)");
-        BtLang_Notify(BL_USB_BLOCKED);
-    }
 
     for (i = 0; i < (int)USB_HID_MAX_SLOTS; i++) {
         USB_HID_SLOT* s = &g_slots[i];

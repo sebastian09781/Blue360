@@ -18,7 +18,6 @@ VOID BtXInput_InstallGuards(VOID); /* H1/H2: protect XInputd exports from the vi
 /* Allocate/release a virtual XInput controller bound cleanly to a free XAM user slot (0..3) */
 int  BtXInput_AttachSlot(uint8_t* outUserIndex);
 VOID BtXInput_DetachSlot(int slot);
-BOOL BtXInput_AnyXamBound(VOID); /* DPC-safe: any virtual slot bound in XAM (Silent-Park included) */
 ULONG BtXInput_VirtualReadCount(VOID); /* H1 trace: how many times XAM read a virtual pad */
 
 /* Associate device metadata (BD_ADDR or USB VID:PID, type, name) & live battery info for remap & IPC */
