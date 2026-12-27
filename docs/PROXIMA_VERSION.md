@@ -49,7 +49,7 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - [x] (visto por Sebastián) Audífonos: play/pausa, siguiente, anterior.
 - [ ] Sacarse un audífono con la música parada no debe iniciarla.
 - [x] Mando quieto 15 minutos: se apaga y no vuelve solo (`consola_idle_*`). Falta ver que jugando no se apaga.
-- [ ] Tras apagarlo o desconectarlo desde el Manager, con otro mando BLE emparejado: a los 30 s la escucha se reinicia y vuelve con su botón.
+- [x] (visto por Sebastián) Tras apagarlo o desconectarlo desde el Manager, con otro mando BLE emparejado: a los 30 s la escucha se reinicia y vuelve con su botón.
 - [ ] Desconectar un mando BLE desde el Manager: congeló una vez (v3.4.2, 2026-12-26) y no se ha repetido. Después, 3 de 3 limpias
   con rastreo (`consola_v3.4.2_190314`) y otra en `consola_final_195052`. Causa desconocida.
 - [x] Sacar el adaptador con mando BLE y Buds sonando. Antes congelaba (`consola_v3.4.2_190805`). Con los arreglos USB, consola
@@ -58,7 +58,7 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - [x] Reinicio de la consola sin tocar el adaptador: el clon CSR se atasca, un reinicio USB lo revive (listo unos 16 s después de
   detectarlo). El 2.º y 3.er reinicio no han hecho falta, así que siguen sin probar.
 - [x] Mando USB genérico enchufado y quitado con el Xbox BLE activo: 3 veces en el log, entra como jugador y no congela.
-- [ ] Tras los arreglos de botones: el Xbox BLE actual sigue respondiendo bien (botones, gatillos, sticks y Guía).
+- [x] (visto por Sebastián) Tras los arreglos de botones: el Xbox BLE actual sigue respondiendo bien (botones, gatillos, sticks y Guía).
 - [ ] Reporte del USB genérico 0583:A000: según SDL usa otro orden de botones y no está en la lista.
 - [ ] Lo mismo con un mando de PlayStation o Switch por cable.
 - [ ] Repetir lo anterior con otro adaptador que no sea el clon CSR.
