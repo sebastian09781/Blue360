@@ -367,11 +367,13 @@ static BOOL parse_xbox_ble(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD* gp, B
     const uint8_t* p = r;
     uint16_t lx, ly, rx, ry, lt, rt;
     uint8_t  hat, b0, b1;
+    BOOL     oldFw = FALSE;
 
-    /* HIDS Host may deliver report with or without leading 0x01 report ID */
-    if (len >= 16u && r[0] == 0x01u && len != 16u) {
-        p   = &r[1];
-        len = (uint16_t)(len - 1u);
+    /* BTstack keeps the report ID. After it, 16 bytes = current firmware, 15 = old firmware (controller report #150) */
+    if (len >= 16u && r[0] == 0x01u) {
+        oldFw = (len == 16u) ? TRUE : FALSE;
+        p     = &r[1];
+        len   = (uint16_t)(len - 1u);
     }
     if (len < 15u) {
         return FALSE;
@@ -398,6 +400,18 @@ static BOOL parse_xbox_ble(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD* gp, B
 
     b0 = p[13];
     b1 = p[14];
+    if (oldFw) { /* 10 buttons in a row; Guide comes in report 2 (BtHid_ParseConsumerKeys) */
+        static const WORD row[10] = {
+            XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_GAMEPAD_LEFT_SHOULDER,
+            XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_BACK, XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_LEFT_THUMB,
+            XINPUT_GAMEPAD_RIGHT_THUMB };
+        uint16_t bits = (uint16_t)((uint16_t)b0 | ((uint16_t)b1 << 8));
+        int      i;
+        for (i = 0; i < 10; i++) {
+            if (bits & (1u << i)) gp->wButtons |= row[i];
+        }
+        return TRUE;
+    }
     if (b0 & 0x01u) gp->wButtons |= XINPUT_GAMEPAD_A;
     if (b0 & 0x02u) gp->wButtons |= XINPUT_GAMEPAD_B;
     if (b0 & 0x08u) gp->wButtons |= XINPUT_GAMEPAD_X;
@@ -417,7 +431,8 @@ static BOOL parse_xbox_ble(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD* gp, B
 static BOOL parse_android_no_desc(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD* gp, BOOL* guide) {
     if (len >= 10u && r[0] == 0x07u) {
         /* Standard Android HID Gamepad Report 0x07 (11 bytes):
-         * [0]=0x07, [1]=LX, [2]=LY, [3]=RX, [4]=RY, [5]=Hat(0..7), [6]=Btn0, [7]=Btn1, [8]=LT, [9]=RT, [10]=Home */
+         * [0]=0x07, [1]=LX, [2]=LY, [3]=RX, [4]=RY, [5]=Hat(0..7), [6]=Btn0, [7]=Btn1, [8]=RT, [9]=LT, [10]=Home
+         * (controller reports #27, #88, #114: RT first, and byte 10 = 0xFF while LB is held is not Home) */
         uint8_t hat = r[5] & 0x0Fu;
         uint8_t b0  = r[6];
         uint8_t b1  = r[7];
@@ -441,11 +456,11 @@ static BOOL parse_android_no_desc(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD
         if (b1 & 0x20u) gp->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
         if (b1 & 0x40u) gp->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
 
-        gp->bLeftTrigger  = r[8];
-        gp->bRightTrigger = r[9];
+        gp->bLeftTrigger  = r[9];
+        gp->bRightTrigger = r[8];
         if (gp->bLeftTrigger == 0 && (b1 & 0x01u))  gp->bLeftTrigger  = 255u;
         if (gp->bRightTrigger == 0 && (b1 & 0x02u)) gp->bRightTrigger = 255u;
-        if (len >= 11u && (r[10] & 0x01u)) {
+        if (len >= 11u && r[10] == 0x01u) {
             *guide = TRUE;
         }
         return TRUE;
@@ -481,12 +496,13 @@ static BOOL parse_android_no_desc(const uint8_t* r, uint16_t len, XINPUT_GAMEPAD
 typedef struct _BT_PC_PAD { uint16_t vid, pid; WORD faces[4]; } BT_PC_PAD;
 static const BT_PC_PAD g_pcPads[] = {
     { 0x2563u, 0x0575u, { XINPUT_GAMEPAD_Y, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_X } }, /* ShanWan PS3/PC (#75) */
+    { 0x0079u, 0x0006u, { XINPUT_GAMEPAD_Y, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_X } }, /* DragonRise (#61, faces from SDL) */
     { 0x0E6Fu, 0x0180u, { XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_Y } }, /* PDP Faceoff, Switch (#80) */
 };
 
 /* --- Generic HID Parser using BTstack's btstack_hid_parser (8BitDo D-Input / generic BT) --- */
 static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* desc, uint16_t descLen, XINPUT_GAMEPAD* gp, BOOL* guide,
-                              const WORD* pcFaces) {
+                              const WORD* pcFaces, BOOL button3Home) {
     btstack_hid_parser_t parser;
     uint16_t usagePage, usage;
     int32_t  value;
@@ -574,6 +590,7 @@ static BOOL parse_generic_hid(const uint8_t* r, uint16_t len, const uint8_t* des
             switch (usage) {
                 case 1u:  gp->wButtons |= XINPUT_GAMEPAD_A; break;
                 case 2u:  gp->wButtons |= XINPUT_GAMEPAD_B; break;
+                case 3u:  if (button3Home) *guide = TRUE; break; /* 8BitDo Home (#98, same in SDL) */
                 case 4u:  gp->wButtons |= XINPUT_GAMEPAD_X; break;
                 case 5u:  gp->wButtons |= XINPUT_GAMEPAD_Y; break;
                 case 7u:  gp->wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER; break;
@@ -615,7 +632,15 @@ uint8_t BtHid_ParseConsumerKeys(const uint8_t* r, uint16_t len, const uint8_t* d
         uint32_t flags   = (uint32_t)parser.descriptor_usage_item.descriptor_item.item_value;
         BOOL     isArray = (flags & 2u) == 0u;
         btstack_hid_parser_get_field(&parser, &usagePage, &usage, &value);
-        if (usagePage != 0x0Cu || (flags & 1u) != 0u) { /* other pages, constant padding */
+        if ((flags & 1u) != 0u) { /* constant padding */
+            continue;
+        }
+        if (usagePage == 0x01u && usage == 0x85u) { /* System Main Menu: Guide of old Xbox firmware */
+            present = TRUE;
+            if (value != 0) keys |= BT_CKEY_HOME;
+            continue;
+        }
+        if (usagePage != 0x0Cu) {
             continue;
         }
         if (isArray) {
@@ -654,7 +679,7 @@ BOOL BtHid_ParseReport(
         case BT_PAD_DS3:         return parse_ds3(report, reportLen, outGamepad, outGuide);
         case BT_PAD_XBOX_BLE:    return parse_xbox_ble(report, reportLen, outGamepad, outGuide);
         case BT_PAD_GENERIC_HID:
-        default:                 return parse_generic_hid(report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide, NULL);
+        default:                 return parse_generic_hid(report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide, NULL, TRUE);
     }
 }
 
@@ -662,14 +687,14 @@ BOOL BtHid_ParseUsbReport(BT360_PAD_TYPE padType, uint16_t vid, uint16_t pid, co
                           const uint8_t* hidDescriptor, uint16_t hidDescriptorLen, XINPUT_GAMEPAD* outGamepad, BOOL* outGuide) {
     ULONG i;
     if (padType == BT_PAD_GENERIC_HID && report != NULL && reportLen != 0 && outGamepad != NULL && outGuide != NULL) {
+        const WORD* faces = NULL;
         for (i = 0; i < sizeof(g_pcPads) / sizeof(g_pcPads[0]); i++) {
-            if (g_pcPads[i].vid == vid && g_pcPads[i].pid == pid) {
-                memset(outGamepad, 0, sizeof(*outGamepad));
-                *outGuide = FALSE;
-                return parse_generic_hid(report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide,
-                                         g_pcPads[i].faces);
-            }
+            if (g_pcPads[i].vid == vid && g_pcPads[i].pid == pid) faces = g_pcPads[i].faces;
         }
+        memset(outGamepad, 0, sizeof(*outGamepad));
+        *outGuide = FALSE;
+        /* button 3 is a face button on many USB pads: never Home there */
+        return parse_generic_hid(report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide, faces, FALSE);
     }
     return BtHid_ParseReport(padType, report, reportLen, hidDescriptor, hidDescriptorLen, outGamepad, outGuide);
 }

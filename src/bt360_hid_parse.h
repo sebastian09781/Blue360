@@ -41,7 +41,8 @@ BOOL BtHid_ParseUsbReport(BT360_PAD_TYPE padType, uint16_t vid, uint16_t pid, co
 
 /* Android-mode pads (GameSir, Ipega...) send Home/Back/Menu as Consumer-page keys (0x0C: 0x223/0x224/0x40),
  * usually in their own report ID. Returns the BT_CKEY_* bits held in this report, or BT_CKEY_ABSENT if the
- * report carries none of those keys (then the caller keeps the previous state). Generic HID pads only. */
+ * report carries none of those keys (then the caller keeps the previous state). Also the Guide of old Xbox firmware (Desktop page, 0x85).
+ * Generic HID and Xbox pads only. */
 #define BT_CKEY_HOME    0x01u
 #define BT_CKEY_BACK    0x02u
 #define BT_CKEY_MENU    0x04u

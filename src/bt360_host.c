@@ -1273,7 +1273,7 @@ static void hid_host_event_handler(uint8_t packet_type, uint16_t channel, uint8_
                     }
                     BtXInput_UpdateState(pad->xinputSlot, &gp, guide);
                 }
-                if (pad->padType == BT_PAD_GENERIC_HID) {
+                if (pad->padType == BT_PAD_GENERIC_HID || pad->padType == BT_PAD_XBOX_BLE) {
                     BtXInput_SetConsumerKeys(pad->xinputSlot, BtHid_ParseConsumerKeys(report, reportLen, desc, descLen));
                 }
             }
@@ -1436,7 +1436,7 @@ static void hids_host_event_handler(uint8_t packet_type, uint16_t channel, uint8
                     }
                     BtXInput_UpdateState(pad->xinputSlot, &gp, guide);
                 }
-                if (pad->padType == BT_PAD_GENERIC_HID) {
+                if (pad->padType == BT_PAD_GENERIC_HID || pad->padType == BT_PAD_XBOX_BLE) {
                     BtXInput_SetConsumerKeys(pad->xinputSlot, BtHid_ParseConsumerKeys(report, reportLen, desc, descLen));
                 }
             }

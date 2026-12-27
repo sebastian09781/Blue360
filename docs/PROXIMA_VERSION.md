@@ -1,6 +1,6 @@
 # Blue360 v3.4.2 (lista de trabajo)
 
-Actualizada: 2026-12-26, con los reportes hasta el 156. Rama local `release/v3.4.2`, sin publicar.
+Actualizada: 2026-12-26, con los reportes hasta el 158. Rama local `release/v3.4.2`, sin publicar.
 Todo lo de abajo está programado y compila. Instalado el 2026-12-26 en la consola de Sebastián (17559, clon CSR 0A12:0001, mando Xbox BLE, Galaxy Buds Live).
 
 ## Novedades
@@ -26,6 +26,11 @@ Todo lo de abajo está programado y compila. Instalado el 2026-12-26 en la conso
 - **Mando USB con mandos Bluetooth ya conectados:** se puede enchufar en cualquier momento, sin reiniciar. Se quitó el bloqueo
   y su aviso (H2) porque el congelamiento ya no se reproduce.
 - **Mando enlazado que no responde** tras sacar y poner el adaptador muy rápido: se cierra el enlace y reconecta solo.
+- **Botones mal asignados, según los reportes de mandos** (con pruebas en `tools/hosttest`; sin probar en consola):
+  - Xbox con firmware antiguo (150): se leía corrido un byte, así que sticks y botones salían mal. También su botón Guía.
+  - Mandos Android sin descriptor (27, 88, 114: PG-SW022, "Gamepad", PG-9076): LT y RT se pulsaban a la vez y LB abría la Guía.
+  - USB genérico DragonRise 0079:0006 (61): LB hacía de Y y Start de RT. A, B, X, Y salen de la base de SDL, no del reporte.
+  - 8BitDo M30 (98): el botón Home no abría la Guía.
 - **Reporte de mandos:** un byte que el descriptor marca como constante (la batería en PG-9118 y AT-9033) ya no cuenta como botón.
 - **Reporte general:** añade `plugin_line` (qué launch.ini cargan el plugin), `plugin_file` y `kernel`. 16 reportes sin causa conocida.
 - **Menú de la Guía:** se desactiva solo tras dos fallos seguidos, no uno.
@@ -51,6 +56,8 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - [x] Reinicio de la consola sin tocar el adaptador: el clon CSR se atasca, un reinicio USB lo revive (listo unos 16 s después de
   detectarlo). El 2.º y 3.er reinicio no han hecho falta, así que siguen sin probar.
 - [x] Mando USB genérico enchufado y quitado con el Xbox BLE activo: 3 veces en el log, entra como jugador y no congela.
+- [ ] Tras los arreglos de botones: el Xbox BLE actual sigue respondiendo bien (botones, gatillos, sticks y Guía).
+- [ ] Reporte del USB genérico 0583:A000: según SDL usa otro orden de botones y no está en la lista.
 - [ ] Lo mismo con un mando de PlayStation o Switch por cable.
 - [ ] Repetir lo anterior con otro adaptador que no sea el clon CSR.
 - [ ] Mando USB con vibracion o Switch por cable: el kernel del SDK escribe en +0x1C del bloque USB y pisaba el endpoint de salida (USB_TRB ya mide 0x20). Sin comprobar en el kernel 17559.
@@ -65,5 +72,7 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - Más chips Realtek (8822B, 8821C, 8851B). Mandos Bluetooth en juegos de la Xbox original.
 
 ## Descartado por ahora
+
+- Mandos en modo pantalla táctil (62 y 111): no envían botones, hay que encenderlos en otro modo. Steam Controller (20): usa un protocolo propio.
 
 - Red y audio por USB, instalador de PC y modo nube: mucho trabajo y puede traer inestabilidad.
