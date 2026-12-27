@@ -242,10 +242,24 @@ static BOOL usb_quiet(VOID) {
     return FALSE;
 }
 
+/* A failed bulk/interrupt transfer leaves its endpoint halted: USBD then accepts new transfers but never runs them.
+ * Un-halting takes CLEAR_FEATURE(ENDPOINT_HALT) and then UsbdResetEndpoint, one endpoint at a time.
+ * All of this runs on CPU 2 @ DISPATCH_LEVEL. */
+#define HALT_INT      1u
+#define HALT_BULK_IN  2u
+#define HALT_BULK_OUT 4u
+static volatile BYTE g_haltMask     = 0; /* endpoints waiting to be un-halted */
+static volatile BYTE g_haltClearing = 0; /* the one whose CLEAR_FEATURE is in flight on EP0 */
+static ULONG         g_haltFails    = 0;
+
+/* xboxkrnl ord 892, looked up at run time: linking it could stop the plugin from loading on a kernel without it */
+typedef VOID (*FN_USBD_RESET_ENDPOINT)(PVOID DeviceHandle, DWORD Endpoint);
+static FN_USBD_RESET_ENDPOINT g_pResetEndpoint = NULL;
+
 /* Arm Interrupt IN (CPU 2 @ DISPATCH_LEVEL) */
 static VOID submit_interrupt_in(VOID) {
     USHORT reqLen;
-    if (!g_usb.attached || g_usb.removing || !g_usb.intEpOpen || usb_quiet()) {
+    if (!g_usb.attached || g_usb.removing || !g_usb.intEpOpen || (g_haltMask & HALT_INT) || usb_quiet()) {
         return;
     }
     reqLen = g_usb.intMaxPkt;
@@ -266,7 +280,7 @@ static VOID submit_interrupt_in(VOID) {
 /* Arm Bulk IN (CPU 2 @ DISPATCH_LEVEL) */
 static VOID submit_bulk_in(VOID) {
     USHORT reqLen;
-    if (!g_usb.attached || g_usb.removing || !g_usb.bulkInOpen || usb_quiet()) {
+    if (!g_usb.attached || g_usb.removing || !g_usb.bulkInOpen || (g_haltMask & HALT_BULK_IN) || usb_quiet()) {
         return;
     }
     reqLen = g_usb.bulkInMaxPkt;
@@ -286,8 +300,24 @@ static VOID submit_bulk_in(VOID) {
 
 static volatile LONG g_txRetryPump = 0;      /* a transfer failed: the worker restarts the TX queues */
 
+/* Standard request with no data on EP0. The caller owns ctrlBusy. */
+static VOID send_ctrl_nodata(BYTE requestType, BYTE request, USHORT value, USHORT index) {
+    g_usb.ctrlTrb.trb.savedEndpoint         = g_usb.ctrlTrb.trb.endpoint;
+    g_usb.ctrlTrb.trb.callback              = OnControlComplete;
+    g_usb.ctrlTrb.trb.flags                 = 1;
+    g_usb.ctrlTrb.trb.buffer                = NULL;
+    g_usb.ctrlTrb.trb.length                = 0;
+    g_usb.ctrlTrb.setupPacket.bmRequestType = requestType;
+    g_usb.ctrlTrb.setupPacket.bRequest      = request;
+    g_usb.ctrlTrb.setupPacket.wValue        = bt_bswap16(value);
+    g_usb.ctrlTrb.setupPacket.wIndex        = bt_bswap16(index);
+    g_usb.ctrlTrb.setupPacket.wLength       = 0x0000u;
+    UsbdQueueAsyncTransfer(g_usb.device, &g_usb.ctrlTrb);
+}
+
 /* Drain pending HCI Command & ACL OUT queues on CPU 2 @ DISPATCH_LEVEL */
 static VOID PumpTxOnCpu2(VOID) {
+    BYTE     halt = 0;
     KIRQL    oldIrql;
     uint16_t cmdLen = 0;
     uint16_t aclLen = 0;
@@ -302,6 +332,15 @@ static VOID PumpTxOnCpu2(VOID) {
 
     oldIrql = KfAcquireSpinLock(&g_txLock);
 
+    if (!g_usb.ctrlBusy && g_usb.ctrlEpOpen) {
+        g_haltClearing = 0;
+        if (g_haltMask != 0) {
+            halt = (g_haltMask & HALT_INT) ? HALT_INT : (g_haltMask & HALT_BULK_IN) ? HALT_BULK_IN : HALT_BULK_OUT;
+            g_haltClearing = halt;
+            g_usb.ctrlBusy = TRUE;
+        }
+    }
+
     if (!g_usb.ctrlBusy && g_usb.ctrlEpOpen && g_cmdTxTail != g_cmdTxHead) {
         cmdLen = g_cmdTxQ[g_cmdTxTail].len;
         if (cmdLen > sizeof(g_dmaCmdBuf)) {
@@ -312,7 +351,7 @@ static VOID PumpTxOnCpu2(VOID) {
         g_usb.ctrlBusy = TRUE;
     }
 
-    if (!g_usb.bulkOutBusy && g_usb.bulkOutOpen) {
+    if (!g_usb.bulkOutBusy && g_usb.bulkOutOpen && !(g_haltMask & HALT_BULK_OUT)) {
         if (g_aclTxTail != g_aclTxHead) {
             /* High-priority ACL (HID gamepads, L2CAP signaling, SDP) ALWAYS goes first! */
             aclLen = g_aclTxQ[g_aclTxTail].len;
@@ -335,6 +374,11 @@ static VOID PumpTxOnCpu2(VOID) {
     }
 
     KfReleaseSpinLock(&g_txLock, oldIrql);
+
+    if (halt != 0) { /* CLEAR_FEATURE(ENDPOINT_HALT) */
+        send_ctrl_nodata(0x02u, 0x01u, 0u, (halt == HALT_INT)     ? g_usb.intEpAddr
+                                         : (halt == HALT_BULK_IN) ? g_usb.bulkInAddr : g_usb.bulkOutAddr);
+    }
 
     if (cmdLen > 0) {
         usb_dma_sync(g_dmaCmdBuf, cmdLen);
@@ -398,18 +442,8 @@ static VOID UsbTxDpcRoutine(PKDPC_K Dpc, PVOID DeferredContext, PVOID SysArg1, P
 static volatile BOOL g_cfgZeroSent = FALSE;  /* SET_CONFIGURATION(0) in flight: SET_CONFIGURATION(1) follows */
 
 static VOID send_set_configuration(USHORT value) {
-    g_usb.ctrlBusy                          = TRUE;
-    g_usb.ctrlTrb.trb.savedEndpoint         = g_usb.ctrlTrb.trb.endpoint;
-    g_usb.ctrlTrb.trb.callback              = OnControlComplete;
-    g_usb.ctrlTrb.trb.flags                 = 1;
-    g_usb.ctrlTrb.trb.buffer                = NULL;
-    g_usb.ctrlTrb.trb.length                = 0;
-    g_usb.ctrlTrb.setupPacket.bmRequestType = 0x00u;
-    g_usb.ctrlTrb.setupPacket.bRequest      = USB_REQ_SET_CONFIGURATION;
-    g_usb.ctrlTrb.setupPacket.wValue        = bt_bswap16(value);
-    g_usb.ctrlTrb.setupPacket.wIndex        = 0x0000u;
-    g_usb.ctrlTrb.setupPacket.wLength       = 0x0000u;
-    UsbdQueueAsyncTransfer(g_usb.device, &g_usb.ctrlTrb);
+    g_usb.ctrlBusy = TRUE;
+    send_ctrl_nodata(0x00u, USB_REQ_SET_CONFIGURATION, value, 0u);
 }
 
 /* A transfer failed. Never resend from here: with the adapter just pulled out every resend fails at once, and that
@@ -426,6 +460,34 @@ static VOID tx_failed(const char* what, NTSTATUS status) {
     BtWorker_Wake();
 }
 
+/* CLEAR_FEATURE(ENDPOINT_HALT) finished: un-halt the host side and restart the endpoint */
+static VOID halt_cleared(BYTE halt, NTSTATUS status) {
+    if (!NT_SUCCESS(status) || g_pResetEndpoint == NULL) {
+        usb_go_quiet();
+        g_txRetryPump = 1;
+        if (++g_haltFails == 5u) { /* same way out as the Microsoft drivers */
+            BtLog_Printf("USB HALT: el adaptador no acepta reactivar el canal (0x%08lX, reinicio USB=%d)",
+                         (unsigned long)status, (int)BtUsb_RecoverStuckBoot());
+        }
+        BtWorker_Wake();
+        return;
+    }
+    g_haltFails = 0;
+    g_haltMask &= (BYTE)~halt;
+    g_pResetEndpoint(g_usb.device, (halt == HALT_INT)     ? g_usb.intTrb.endpoint
+                                 : (halt == HALT_BULK_IN) ? g_usb.bulkInTrb.endpoint : g_usb.bulkOutTrb.endpoint);
+    BtLog_Printf("USB HALT: canal %s reactivado",
+                 (halt == HALT_INT) ? "INT" : (halt == HALT_BULK_IN) ? "BULK IN" : "BULK OUT");
+    if (halt == HALT_INT) {
+        g_usb.evtAsmLen = g_usb.evtExpectedLen = 0; /* the rest of a cut packet never comes */
+        submit_interrupt_in();
+    } else if (halt == HALT_BULK_IN) {
+        g_usb.aclAsmLen = g_usb.aclExpectedLen = 0;
+        submit_bulk_in();
+    }
+    PumpTxOnCpu2();
+}
+
 /* Control EP0 transfer completion (CPU 2 @ DISPATCH_LEVEL) */
 static VOID OnControlComplete(PUSB_TRB Trb, NTSTATUS Status) {
     (void)Trb;
@@ -438,6 +500,13 @@ static VOID OnControlComplete(PUSB_TRB Trb, NTSTATUS Status) {
     if (g_cfgZeroSent) { /* stuck adapter: configuration restarted, whether or not it accepted the 0 */
         g_cfgZeroSent = FALSE;
         send_set_configuration(1u);
+        return;
+    }
+
+    if (g_haltClearing != 0) {
+        BYTE halt = g_haltClearing;
+        g_haltClearing = 0;
+        halt_cleared(halt, Status);
         return;
     }
 
@@ -500,6 +569,8 @@ static VOID OnControlComplete(PUSB_TRB Trb, NTSTATUS Status) {
         g_usb.evtExpectedLen = 0;
         g_usb.aclAsmLen      = 0;
         g_usb.aclExpectedLen = 0;
+        g_haltMask           = 0;
+        g_haltFails          = 0;
         g_usb.ready          = TRUE;
         g_usb.attachGen++;
 
@@ -527,6 +598,7 @@ static VOID OnInterruptComplete(PUSB_TRB Trb, NTSTATUS Status) {
 
     if (!NT_SUCCESS(Status)) {
         if (Status != STATUS_CANCELLED) {
+            g_haltMask |= HALT_INT;
             usb_go_quiet(); /* the worker re-arms it */
             if (g_usb.intErrCount++ < 8u) {
                 BtLog_Printf("USB INT: Error status=0x%08lX (retry=%lu)",
@@ -582,6 +654,7 @@ static VOID OnBulkInComplete(PUSB_TRB Trb, NTSTATUS Status) {
 
     if (!NT_SUCCESS(Status)) {
         if (Status != STATUS_CANCELLED) {
+            g_haltMask |= HALT_BULK_IN;
             usb_go_quiet(); /* the worker re-arms it */
             if (g_usb.bulkInErrCount++ < 8u) {
                 BtLog_Printf("USB BULK IN: Error status=0x%08lX (retry=%lu)",
@@ -637,6 +710,7 @@ static VOID OnBulkOutComplete(PUSB_TRB Trb, NTSTATUS Status) {
 
     if (!g_usb.removing && g_usb.attached && g_usb.ready) {
         if (!NT_SUCCESS(Status)) {
+            g_haltMask |= HALT_BULK_OUT;
             tx_failed("BULK OUT", Status);
             return;
         }
@@ -914,6 +988,7 @@ static VOID BtAddDevice(PVOID DeviceHandle) {
     UsbdAddDeviceComplete(DeviceHandle, STATUS_SUCCESS);
 
     /* From the 2nd recovery on, a plain port reset was not enough: restart the configuration too */
+    g_haltClearing = 0;
     g_cfgZeroSent = (g_stuckResets >= 2u) ? TRUE : FALSE;
     send_set_configuration(g_cfgZeroSent ? 0u : 1u);
 }
@@ -1221,6 +1296,8 @@ static VOID boot_grab_tick_passive(VOID) {
 
 /* --- Public API --- */
 VOID BtUsb_RegisterDriver(VOID) {
+    HANDLE hKrnl = NULL;
+
     memset(&g_usb, 0, sizeof(g_usb));
     memset(&g_ds3, 0, sizeof(g_ds3));
     memset(&g_btDriver, 0, sizeof(g_btDriver));
@@ -1238,6 +1315,12 @@ VOID BtUsb_RegisterDriver(VOID) {
     g_btDriver.RemoveDevice    = BtRemoveDevice;
     g_btDriver.MatchDevice     = BtMatchDevice;
     g_btDriver.OptionalNotify  = NULL;
+
+    if (!NT_SUCCESS(XexGetModuleHandle("xboxkrnl.exe", &hKrnl)) || hKrnl == NULL ||
+        !NT_SUCCESS(XexGetProcedureAddress(hKrnl, 892u, (PVOID*)&g_pResetEndpoint))) {
+        g_pResetEndpoint = NULL;
+    }
+    BtLog_Printf("USB HALT: UsbdResetEndpoint=%p", (PVOID)(uintptr_t)g_pResetEndpoint);
 
     /* Apply UsbdSecPatch without resetting USBD (Wi-Fi stays 100% functional) and arm selective boot-grab */
     apply_usbd_sec_patch_safe();

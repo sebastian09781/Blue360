@@ -45,7 +45,9 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - [ ] **SIGUE CONGELANDO** (repetido el 2026-12-26 con rastreo, consola_v3.4.2_190805: USB sano hasta el ultimo latido, sin USB REMOVE).
   Prueba instalada (plugin 168C5EE8...): 100 ms sin transferencias nuevas tras cualquier error USB. Si congela igual, los reenvios del plugin quedan descartados y la causa no esta en ellos.
   Resultado 1 (consola_quiet_191443, Xbox BLE conectado como J2, sin audio): sigue viva, USB REMOVE limpio y el mando reconecta. No concluyente: no hubo ningun error USB, asi que el silencio de 100 ms no llego a actuar.
-  Falta: sacarlo moviendo los sticks, con y sin audio, varias veces.
+  Resultado 2 (consola_quiet_191735, sin audio): 2 salidas mas con el mando conectado, limpias y sin error USB. Aparte, dos errores USB (274,7 s y 323,0 s) con la consola viva, pero el adaptador quedo mudo despues.
+  Causa del mudo (kernel del SDK): un error en BULK/INT deja el canal detenido y el plugin nunca lo reactivaba. Arreglado con CLEAR_FEATURE + UsbdResetEndpoint (ord 892, buscado al arrancar); si falla 5 veces, reinicio USB. Plugin 375412A8..., sin probar en consola.
+  Falta: sacarlo con los Buds sonando (asi congelo las veces registradas) y ver 'USB HALT: canal ... reactivado' en el log.
   Plugin anterior en backups\plugin_v3.4.2_antes_de_quiet. Caso: sacar el adaptador con un mando conectado. No reenviar tras un error USB no lo arregla: no anunciarlo como corregido.
 - [ ] Mando USB con vibracion o Switch por cable: el kernel del SDK escribe en +0x1C del bloque USB y pisaba el endpoint de salida (USB_TRB ya mide 0x20). Sin comprobar en el kernel 17559.
 - [ ] Mandos BLE nuevos con clon CSR: comparar v3.2.8 y v3.4.2 (reportes 96, 104 y 113, causa sin confirmar).
