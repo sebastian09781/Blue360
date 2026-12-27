@@ -38,7 +38,10 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - [x] (visto por Sebastián) Audífonos: play/pausa, siguiente, anterior.
 - [ ] Sacarse un audífono con la música parada no debe iniciarla.
 - [ ] Mando quieto 15 minutos: se apaga. Jugando no se apaga.
-- [ ] **CONGELA (2026-12-26, v3.4.2):** Desconectar un mando BLE desde el Manager. Sin rastro en el log (sesion de las 18:3x en consola_v3.4.2_184107). Rastreo activo en la consola: Hdd1:\bt360_h1trace.txt, borrarlo al terminar.
+- [ ] **CONGELO UNA VEZ, sin repetirse (2026-12-26, v3.4.2):** Desconectar un mando BLE desde el Manager. Despues, 3 de 3 desconexiones limpias con rastreo (consola_v3.4.2_190314).
+  Falta repetir la secuencia que congelo: Guia, buscar, elegir kLPB5000Qi (lo rechaza, 0x09), abrir Blue360 desde la Guia, elegirlo otra vez (0x09) y desconectar el Xbox.
+  Posible coincidencia: el PC intento leer el log por Neighborhood mas o menos a esa hora. No tocar la consola durante la prueba.
+  Sin rastro en el log (sesion de las 18:3x en consola_v3.4.2_184107). Rastreo activo en la consola: Hdd1:\bt360_h1trace.txt, borrarlo al terminar.
 - [ ] **SIGUE CONGELANDO** (sin confirmar la causa): sacar el adaptador con un mando conectado. No reenviar tras un error USB no lo arregla: no anunciarlo como corregido.
 - [ ] Mando USB con vibracion o Switch por cable: el kernel del SDK escribe en +0x1C del bloque USB y pisaba el endpoint de salida (USB_TRB ya mide 0x20). Sin comprobar en el kernel 17559.
 - [ ] Mandos BLE nuevos con clon CSR: comparar v3.2.8 y v3.4.2 (reportes 96, 104 y 113, causa sin confirmar).
