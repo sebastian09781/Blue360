@@ -1491,7 +1491,12 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* pa
                 uint8_t st = hids_host_connect(handle, hids_host_event_handler,
                                                HID_PROTOCOL_MODE_REPORT, &pad->hidCid);
                 if (st != ERROR_CODE_SUCCESS) {
-                    BtLog_Printf("BLE SM: hids_host_connect fallo 0x%02X", (unsigned)st);
+                    /* 0x0C: BTstack still holds the HID client of a link that died with the adapter. Closing this
+                     * link frees it (same handle) and auto-reconnect brings the pad back; left open, it sends nothing. */
+                    BtLog_Printf("BLE SM: hids_host_connect fallo 0x%02X -> cerrando enlace para reconectar", (unsigned)st);
+                    gap_disconnect(handle);
+                    free_active_pad(pad);
+                    g_bleBgScanNextTick = GetTickCount() + 1000u;
                 }
             } else if (pad != NULL && pad->isBle && status != ERROR_CODE_SUCCESS && pad->hidCid == 0) {
                 BtLog_Printf("BLE SM: Error SM status=0x%02X -> cerrando enlace limpio.", (unsigned)status);
@@ -2552,8 +2557,15 @@ VOID BtHost_TickPassive(VOID) {
     }
     if (g_btstackPoweredOn && !g_btstackWorking) {
         /* 3 = adapter stuck in HCI init: USB reset (up to 3 per boot), re-attach restarts BTstack */
-        if (bt360_hci_watchdog_tick(GetTickCount()) == 3 && BtUsb_RecoverStuckBoot()) {
-            BtLog_Printf("HCI COMPAT: adaptador atascado iniciando -> reinicio USB del adaptador.");
+        static BOOL stuckTold = FALSE;
+        if (bt360_hci_watchdog_tick(GetTickCount()) == 3) {
+            if (BtUsb_RecoverStuckBoot()) {
+                BtLog_Printf("HCI COMPAT: adaptador atascado iniciando -> reinicio USB del adaptador.");
+            } else if (!stuckTold && BtUsb_IsDongleReady()) {
+                stuckTold = TRUE;
+                BtLog_Printf("HCI COMPAT: el adaptador no arranca ni con 3 reinicios USB -> hay que reconectarlo.");
+                BtLang_Notify(BL_REPLUG_ADAPTER);
+            }
         }
     }
     if (g_btstackWorking) {

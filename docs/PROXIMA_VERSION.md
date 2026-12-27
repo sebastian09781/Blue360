@@ -42,12 +42,16 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
   Falta repetir la secuencia que congelo: Guia, buscar, elegir kLPB5000Qi (lo rechaza, 0x09), abrir Blue360 desde la Guia, elegirlo otra vez (0x09) y desconectar el Xbox.
   Posible coincidencia: el PC intento leer el log por Neighborhood mas o menos a esa hora. No tocar la consola durante la prueba.
   Sin rastro en el log (sesion de las 18:3x en consola_v3.4.2_184107). Rastreo activo en la consola: Hdd1:\bt360_h1trace.txt, borrarlo al terminar.
-- [ ] **SIGUE CONGELANDO** (repetido el 2026-12-26 con rastreo, consola_v3.4.2_190805: USB sano hasta el ultimo latido, sin USB REMOVE).
+- [ ] **PARECE RESUELTO, falta repetirlo sin rastreo** (repetido el 2026-12-26 con rastreo, consola_v3.4.2_190805: USB sano hasta el ultimo latido, sin USB REMOVE).
   Prueba instalada (plugin 168C5EE8...): 100 ms sin transferencias nuevas tras cualquier error USB. Si congela igual, los reenvios del plugin quedan descartados y la causa no esta en ellos.
   Resultado 1 (consola_quiet_191443, Xbox BLE conectado como J2, sin audio): sigue viva, USB REMOVE limpio y el mando reconecta. No concluyente: no hubo ningun error USB, asi que el silencio de 100 ms no llego a actuar.
   Resultado 2 (consola_quiet_191735, sin audio): 2 salidas mas con el mando conectado, limpias y sin error USB. Aparte, dos errores USB (274,7 s y 323,0 s) con la consola viva, pero el adaptador quedo mudo despues.
   Causa del mudo (kernel del SDK): un error en BULK/INT deja el canal detenido y el plugin nunca lo reactivaba. Arreglado con CLEAR_FEATURE + UsbdResetEndpoint (ord 892, buscado al arrancar); si falla 5 veces, reinicio USB. Plugin 375412A8..., sin probar en consola.
-  Falta: sacarlo con los Buds sonando (asi congelo las veces registradas) y ver 'USB HALT: canal ... reactivado' en el log.
+  Resultado 3 (consola_halt_193557, plugin 375412A8): 3 de 3 salidas con mando BLE y Buds sonando, las tres con errores USB previos, consola viva. El canal se reactivo solo en cada error.
+  En esa sesion salieron dos fallos, corregidos en el plugin B6CFCE6F (sin probar):
+  1) tras un rebote del adaptador, hids_host_connect fallaba con 0x0C y el mando quedaba enlazado sin responder: ahora se cierra el enlace y reconecta.
+  2) adaptador atascado al arrancar (substate 5, 0c14): solo se pedia 1 reinicio USB de los 3 previstos. Ahora los 3 y luego aviso de reconectar. No se sabe si los reinicios extra lo reviven.
+  Rastreo quitado de la consola. Falta: repetir la salida sin rastreo y 2 o 3 arranques en caliente.
   Plugin anterior en backups\plugin_v3.4.2_antes_de_quiet. Caso: sacar el adaptador con un mando conectado. No reenviar tras un error USB no lo arregla: no anunciarlo como corregido.
 - [ ] Mando USB con vibracion o Switch por cable: el kernel del SDK escribe en +0x1C del bloque USB y pisaba el endpoint de salida (USB_TRB ya mide 0x20). Sin comprobar en el kernel 17559.
 - [ ] Mandos BLE nuevos con clon CSR: comparar v3.2.8 y v3.4.2 (reportes 96, 104 y 113, causa sin confirmar).

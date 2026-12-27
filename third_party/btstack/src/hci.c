@@ -12129,7 +12129,8 @@ extern "C" int bt360_hci_watchdog_tick(uint32_t now_ms) {
     }
     /* Any other dongle: init froze on one step for 5 s (lost or stale Command Complete) -> restart init
      * from HCI Reset, at most twice per power-on; then, or after 15 s with no answer to Reset at all
-     * (Reset has its own resend timer), 3 asks the host once for a USB reset */
+     * (Reset has its own resend timer), 3 asks the host for a USB reset. The host allows 3 per boot, and the
+     * power cycle around each one can be too short for this tick to see it: the 4th request tells it to give up */
     if (hci_stack != NULL && hci_stack->state == HCI_STATE_INITIALIZING) {
         static int init_restarts = 0, usb_asked = 0;
         int in_reset = (hci_stack->substate == HCI_INIT_W4_SEND_RESET);
@@ -12140,9 +12141,9 @@ extern "C" int bt360_hci_watchdog_tick(uint32_t now_ms) {
         } else if ((int32_t)(now_ms - init_since_ms) >= (in_reset ? 15000 : 5000)) {
             init_since_ms = (now_ms != 0) ? now_ms : 1;
             if (in_reset || init_restarts >= 2) {
-                if (usb_asked) return 0;
-                usb_asked = 1;
-                log_error("BT360 COMPAT: init still stuck at substate %d -> USB reset", init_substate);
+                if (usb_asked >= 4) return 0;
+                usb_asked++;
+                log_error("BT360 COMPAT: init still stuck at substate %d (%d)", init_substate, usb_asked);
                 return 3;
             }
             init_restarts++;
