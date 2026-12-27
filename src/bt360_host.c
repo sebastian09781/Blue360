@@ -2222,6 +2222,7 @@ static VOID pump_ipc_commands(VOID) {
                             gap_connect_cancel();
                             g_bleConnecting = FALSE;
                         }
+                        stop_ble_bg_scan(); /* it may be running for another paired pad: the pause below needs it off */
                         g_bleBgScanNextTick = GetTickCount() + 30000u; /* Respect manual disconnect / Guide-hold power-off: pad keeps advertising ~20s */
                         BtLog_Printf("H1: desconexion por consola (cid=%u bat=%u slot=%d)", (unsigned)pad->hidCid,
                                      (unsigned)pad->batteryCid, pad->xinputSlot);

@@ -31,6 +31,7 @@ Todo lo de abajo está programado y compila. Instalado el 2026-12-26 en la conso
   - Mandos Android sin descriptor (27, 88, 114: PG-SW022, "Gamepad", PG-9076): LT y RT se pulsaban a la vez y LB abría la Guía.
   - USB genérico DragonRise 0079:0006 (61): LB hacía de Y y Start de RT. A, B, X, Y salen de la base de SDL, no del reporte.
   - 8BitDo M30 (98): el botón Home no abría la Guía.
+- **Desconectar un mando BLE con otro emparejado:** la pausa de 30 s no se cumplía porque la escucha seguía activa.
 - **Reporte de mandos:** un byte que el descriptor marca como constante (la batería en PG-9118 y AT-9033) ya no cuenta como botón.
 - **Reporte general:** añade `plugin_line` (qué launch.ini cargan el plugin), `plugin_file` y `kernel`. 16 reportes sin causa conocida.
 - **Menú de la Guía:** se desactiva solo tras dos fallos seguidos, no uno.
@@ -47,7 +48,8 @@ mando cerró durante el emparejamiento con ese nivel ya activo.
 - [ ] Guía con un mando USB por cable: jugador sí, ícono no. Con un mando apagado: qué muestra su cuadrante.
 - [x] (visto por Sebastián) Audífonos: play/pausa, siguiente, anterior.
 - [ ] Sacarse un audífono con la música parada no debe iniciarla.
-- [ ] Mando quieto 15 minutos: se apaga. Jugando no se apaga.
+- [x] Mando quieto 15 minutos: se apaga y no vuelve solo (`consola_idle_*`). Falta ver que jugando no se apaga.
+- [ ] Tras apagarlo o desconectarlo desde el Manager, con otro mando BLE emparejado: a los 30 s la escucha se reinicia y vuelve con su botón.
 - [ ] Desconectar un mando BLE desde el Manager: congeló una vez (v3.4.2, 2026-12-26) y no se ha repetido. Después, 3 de 3 limpias
   con rastreo (`consola_v3.4.2_190314`) y otra en `consola_final_195052`. Causa desconocida.
 - [x] Sacar el adaptador con mando BLE y Buds sonando. Antes congelaba (`consola_v3.4.2_190805`). Con los arreglos USB, consola
