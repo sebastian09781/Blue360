@@ -47,8 +47,8 @@ ADAPTADOR REALTEK RTL8761BU (p. ej. TP-Link UB500/UB600):
    y va sin modificar; su licencia es LICENCE.rtlwifi_firmware.txt.
 
 AVISO (BETA): Blue360 esta en beta y puede tener fallos o, en casos raros,
-congelar la consola. No quites el adaptador Bluetooth con un control conectado:
-la consola se congela; apaga los controles antes de sacarlo.
+congelar la consola. Apaga los controles antes de quitar el adaptador Bluetooth:
+con algunos adaptadores la consola podria congelarse.
 Se ofrece "tal cual", sin garantia de ningun tipo: lo usas bajo tu propia
 responsabilidad. Proyecto independiente, sin relacion con Microsoft.
 
