@@ -3852,7 +3852,8 @@ pt: { title: 'Passo 03 · Mixer no Guia', desc: ' · Níveis independentes para 
             if (latest.tag_name) {
               document.getElementById('heroBadge').textContent = `${latest.tag_name} beta · 17559`;
             }
-            const zip = (latest.assets || []).find((a) => a.name && a.name.toLowerCase().endsWith('.zip'));
+            // only the full package: the release may carry other zips (Omni360) without the Apps folder
+            const zip = (latest.assets || []).find((a) => /^Blue360_v[\d.]+\.zip$/i.test(a.name || ''));
             if (zip && zip.browser_download_url) {
               document.getElementById('downloadBtn').href = zip.browser_download_url;
               const wpDl = document.getElementById('wpDownload');
